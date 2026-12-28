@@ -95,7 +95,7 @@ Choose **Open HTB Account Settings**, create an App Token under *App Tokens*, pa
 2. Click the ▶ button, or right-click → **Spawn Machine** (or run `HTB: Spawn Machine` and search by name). VIP users get their own instance; free users play on the shared free servers.
 3. Wait for the IP, then choose **Open Workspace** (or right-click the machine → **Open Box Workspace**).
 
-A directory is created at `~/htb/<box-name>/` with the structure below, and VS Code opens it as a workspace.
+A workspace directory is created at `~/htb/<box-name>/` and opened in VS Code:
 
 ```
 ~/htb/<box-name>/
@@ -104,7 +104,7 @@ A directory is created at `~/htb/<box-name>/` with the structure below, and VS C
 │   ├── commands.jsonl    ← captured command log
 │   └── findings.json     ← structured findings
 ├── .vscode/
-│   ├── settings.json     ← HTB_TARGET env var pre-set
+│   ├── settings.json     ← HTB_TARGET env var pre-set to the machine IP
 │   └── tasks.json        ← nmap / gobuster task shortcuts
 ├── notes.md              ← pre-filled recon template
 ├── writeup.md            ← writeup draft template
@@ -117,6 +117,34 @@ A directory is created at `~/htb/<box-name>/` with the structure below, and VS C
     └── credentials.md
 ```
 
+**Workspace templates** — choose via `htb.workspaceTemplate`:
+
+| Template | Contents |
+|---|---|
+| `minimal` | `notes.md` + VS Code tasks |
+| `standard` *(default)* | notes + `writeup.md` + `scans/{nmap,web,smb}` + `loot/` + VS Code tasks |
+| `full` | standard + `exploits/` + `screenshots/` |
+
+---
+
+## Typical Session Flow
+
+Here is how the features fit together in a real HTB session:
+
+```
+Sign In → Connect VPN → Spawn Machine → Open Box Workspace
+    ↓
+Run nmap/gobuster/ffuf in the terminal → findings auto-imported (or Import Scan Output)
+    ↓
+Capture other commands (Ctrl+Alt+C) → logged to .htb/commands.jsonl
+    ↓
+Show Enumeration Map → MITRE ATT&CK Mapping → Copy Mermaid graph
+    ↓
+AI: Suggest Next Step (Ctrl+Alt+N) → Analyze Output → iterate
+    ↓
+Submit Flag (Ctrl+Alt+F) → Draft Writeup → Export Writeup
+```
+
 ---
 
 ## Core Workflows
@@ -127,7 +155,7 @@ A directory is created at `~/htb/<box-name>/` with the structure below, and VS C
 
 **From a file:**
 
-1. Run **HTB: Import Scan Output** (`Ctrl+Shift+P` → `HTB: Import Scan Output`).
+1. Run **HTB: Import Scan Output** from the Command Palette.
 2. Select the output file (`.txt`, `.xml`, `.json`, `.gnmap`).
 3. The extension auto-detects the tool and populates the Enumeration tree with grouped findings.
 
@@ -143,12 +171,12 @@ You can also add findings manually with the **+** button on the Enumeration pane
 
 ### Enumeration Map
 
-After importing findings, run **HTB: Show Enumeration Map** to open a Webview panel that shows:
-
-- **Ports & Services** table with protocol, service name, and version
-- **Directories, Subdomains, Users, CVEs, Notes** grouped by type
-- **MITRE ATT&CK Mapping** — tactics and techniques inferred from your findings (verify manually)
-- **Mermaid Syntax** — copy-pasteable graph definition for Mermaid Live Editor or Obsidian
+1. Run **HTB: Show Enumeration Map** (or the map button on the Enumeration panel).
+2. The Webview panel shows:
+   - **Ports & Services** table — protocol, service name, version
+   - **Directories, Subdomains, Users, CVEs, Notes** grouped by type
+   - **MITRE ATT&CK Mapping** — tactics and techniques inferred from your findings (verify manually before using)
+   - **Mermaid Syntax** — click **Copy** to paste the graph into Mermaid Live Editor or Obsidian
 
 ### Capturing Commands for Your Writeup
 
@@ -158,12 +186,21 @@ Press `Ctrl+Alt+C` (or run **HTB: Capture Command for Writeup**) to log any comm
 
 With a chat model available through the VS Code Language Model API (for example GitHub Copilot Chat). VS Code asks you once to allow HTB Companion to use it. Answers open in a Markdown editor next to your work.
 
-| Command | Shortcut | Description |
+| Command | Shortcut | When to use |
 |---|---|---|
-| Suggest Next Step | `Ctrl+Alt+N` | Ask "what should I investigate next?" with full box context |
-| Analyze Output | — | Send selected text or clipboard content for analysis |
-| Ask About Current Box | — | Free-form question about the active machine |
-| Set AI Hint Level | — | Toggle between `nudge` / `tactic` / `ttp` / `poc` detail levels |
+| **Suggest Next Step** | `Ctrl+Alt+N` | Stuck and not sure what to investigate next |
+| **Analyze Selected Output** | — | Select tool output in the editor (or copy it), then run this |
+| **Ask About Current Box** | — | Free-form question about the active machine |
+| **Set Hint Level** | — | Change how explicit hints should be |
+
+**Hint levels** (`htb.ai.hintLevel`):
+
+| Level | What you get |
+|---|---|
+| `nudge` *(default)* | A single guiding question, no techniques revealed |
+| `tactic` | A high-level approach without specific exploits |
+| `ttp` | Relevant MITRE ATT&CK techniques with brief reasoning |
+| `poc` | A concrete approach or command — may spoil the box |
 
 What is sent: the box name, IP, OS and difficulty, plus your findings (`current-box`, the default) and your last 30 captured commands (`full-history`). HTB-style flags, `password=` values and private keys are masked first, but masking is pattern-based, so enable `htb.ai.confirmBeforeSend` to review the exact text before anything leaves your machine.
 
