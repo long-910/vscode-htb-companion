@@ -2,19 +2,21 @@
 
 **OS**: {{ OS }} | **Difficulty**: {{ DIFFICULTY }} | **Owned**: {{ OWN_DATE }}
 
+> Hack The Box only allows writeups for **retired** machines to be published.
+
 ## TL;DR
 
 {{ AI_SUMMARY }}
 
 ## Recon
 
-### Port Scan
-
-```bash
-{{ NMAP_COMMAND }}
-```
-
 {{ NMAP_OUTPUT_FORMATTED }}
+
+{{ COMMAND_LOG_RECON }}
+
+## Enumeration
+
+{{ COMMAND_LOG_ENUM }}
 
 ## Foothold
 
@@ -23,6 +25,14 @@
 ## Privilege Escalation
 
 {{ COMMAND_LOG_PRIVESC }}
+
+## Post-Exploitation
+
+{{ COMMAND_LOG_LOOT }}
+
+## Other Commands
+
+{{ COMMAND_LOG_OTHER }}
 
 ## Lessons Learned
 

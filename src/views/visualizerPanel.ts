@@ -28,7 +28,29 @@ export function showVisualizerPanel(
   }
 
   panel.title = boxName ? `Enum Map — ${boxName}` : 'HTB Enumeration Map';
-  panel.webview.html = buildHtml(findings, targetIp ?? '?', boxName ?? 'Unknown');
+  panel.webview.html = buildHtml(findings, targetIp ?? '?', boxName ?? 'Unknown', createNonce());
+}
+
+function createNonce(): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let out = '';
+  for (let i = 0; i < 32; i++) {
+    out += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return out;
+}
+
+/**
+ * Finding values come from scan output (service banners, HTTP titles, paths),
+ * i.e. from the target machine. Always escape before putting them in HTML.
+ */
+export function esc(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 // ── Mermaid syntax builder ────────────────────────────────────────────────────
@@ -38,7 +60,11 @@ function buildMermaid(
   targetIp: string,
   boxName: string,
 ): string {
-  const lines: string[] = ['graph LR', `  HOST["🖥 ${boxName}\\n${targetIp}"]`];
+  const safeLabel = (s: string) => s.replace(/["\[\](){}|]/g, '_');
+  const lines: string[] = [
+    'graph LR',
+    `  HOST["🖥 ${safeLabel(boxName)}\\n${safeLabel(targetIp)}"]`,
+  ];
 
   const ports = findings.filter((f) => f.type === 'port');
   const dirs = findings.filter((f) => f.type === 'directory');
@@ -53,7 +79,7 @@ function buildMermaid(
     for (const p of ports) {
       const svc = (p.metadata?.['service'] as string | undefined) ?? '';
       const id = `PORT_${safe(p.value)}`;
-      lines.push(`    ${id}["${p.value}${svc ? ' ' + svc : ''}"]`);
+      lines.push(`    ${id}["${safe(p.value)}${svc ? ' ' + safe(svc) : ''}"]`);
       lines.push(`    HOST --> ${id}`);
     }
     lines.push('  end');
@@ -213,10 +239,11 @@ function buildMitreMapping(findings: ReadonlyArray<EnumFinding>): MitreTactic[] 
 
 // ── HTML builder ──────────────────────────────────────────────────────────────
 
-function buildHtml(
+export function buildHtml(
   findings: ReadonlyArray<EnumFinding>,
   targetIp: string,
   boxName: string,
+  nonce: string,
 ): string {
   const ports = findings.filter((f) => f.type === 'port');
   const dirs = findings.filter((f) => f.type === 'directory');
@@ -231,7 +258,7 @@ function buildHtml(
       const svc = (p.metadata?.['service'] as string | undefined) ?? '';
       const ver = (p.metadata?.['version'] as string | undefined) ?? '';
       const conf = p.confidence === 'high' ? '🟢' : p.confidence === 'medium' ? '🟡' : '🔴';
-      return `<tr><td>${conf} ${portNum ?? p.value}</td><td>${proto ?? ''}</td><td>${svc}</td><td class="ver">${ver}</td></tr>`;
+      return `<tr><td>${conf} ${esc(portNum ?? p.value)}</td><td>${esc(proto ?? '')}</td><td>${esc(svc)}</td><td class="ver">${esc(ver)}</td></tr>`;
     })
     .join('');
 
@@ -239,14 +266,14 @@ function buildHtml(
     .slice(0, 50)
     .map((d) => {
       const status = (d.metadata?.['status'] as number | undefined) ?? '';
-      return `<tr><td>${d.value}</td><td>${status}</td></tr>`;
+      return `<tr><td>${esc(d.value)}</td><td>${esc(status)}</td></tr>`;
     })
     .join('');
 
-  const subRows = subs.map((s) => `<li>${s.value}</li>`).join('');
-  const userRows = users.map((u) => `<li>${u.value}</li>`).join('');
-  const cveRows = cves.map((c) => `<li class="cve">${c.value}</li>`).join('');
-  const noteRows = notes.map((n) => `<li>${n.value}</li>`).join('');
+  const subRows = subs.map((s) => `<li>${esc(s.value)}</li>`).join('');
+  const userRows = users.map((u) => `<li>${esc(u.value)}</li>`).join('');
+  const cveRows = cves.map((c) => `<li class="cve">${esc(c.value)}</li>`).join('');
+  const noteRows = notes.map((n) => `<li>${esc(n.value)}</li>`).join('');
 
   const mermaid = buildMermaid(findings, targetIp, boxName);
   const mitre = buildMitreMapping(findings);
@@ -258,10 +285,10 @@ function buildHtml(
     .map(
       (t) =>
         `<tr>
-          <td><span class="tactic-id">${t.id}</span></td>
-          <td><strong>${t.name}</strong></td>
-          <td class="ver">${t.techniques.join('<br>')}</td>
-          <td class="ver muted">${t.reasons.join(', ')}</td>
+          <td><span class="tactic-id">${esc(t.id)}</span></td>
+          <td><strong>${esc(t.name)}</strong></td>
+          <td class="ver">${t.techniques.map(esc).join('<br>')}</td>
+          <td class="ver muted">${esc(t.reasons.join(', '))}</td>
         </tr>`,
     )
     .join('');
@@ -270,10 +297,10 @@ function buildHtml(
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <title>HTB Enumeration Map</title>
 <style>
-  :root { --bg: #1e1e1e; --card: #252526; --border: #3c3c3c; --green: #9fef00; --text: #ccc; --muted: #888; }
+  :root { --bg: var(--vscode-editor-background); --card: var(--vscode-sideBar-background, var(--vscode-editor-background)); --border: var(--vscode-panel-border, #3c3c3c); --green: var(--vscode-terminal-ansiGreen, #9fef00); --text: var(--vscode-foreground); --muted: var(--vscode-descriptionForeground); }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: var(--vscode-editor-font-family, monospace); background: var(--bg); color: var(--text); font-size: 13px; padding: 16px; }
   header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
@@ -303,8 +330,8 @@ function buildHtml(
 <body>
 <header>
   <h1>🗺 Enumeration Map</h1>
-  <span class="ip">${targetIp}</span>
-  <span class="badge">${boxName}</span>
+  <span class="ip">${esc(targetIp)}</span>
+  <span class="badge">${esc(boxName)}</span>
   <span class="badge">${findings.length} findings</span>
 </header>
 
@@ -314,7 +341,7 @@ function buildHtml(
     '🔌',
     ports.length > 0
       ? `<table><thead><tr><th>Port</th><th>Proto</th><th>Service</th><th>Version</th></tr></thead><tbody>${portRows}</tbody></table>`
-      : '<p class="empty">No ports imported yet. Run htb.enum.importNmap.</p>',
+      : '<p class="empty">No ports imported yet. Run "HTB: Import Scan Output" or run nmap in a terminal.</p>',
   )}
   ${section(
     'Directories',
@@ -343,20 +370,20 @@ ${
 }
 
 <div class="mermaid-section">
-  <h2>📋 Mermaid Syntax <button onclick="copyMermaid()">Copy</button></h2>
-  <pre id="mermaid-src">${mermaid.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>
+  <h2>📋 Mermaid Syntax <button id="copy-mermaid">Copy</button></h2>
+  <pre id="mermaid-src">${esc(mermaid)}</pre>
   <p style="color:var(--muted);font-size:11px;margin-top:6px;">Paste into Mermaid Live Editor or Obsidian to render the graph.</p>
 </div>
 
-<script>
-  function copyMermaid() {
+<script nonce="${nonce}">
+  const btn = document.getElementById('copy-mermaid');
+  btn.addEventListener('click', () => {
     const text = document.getElementById('mermaid-src').textContent;
     navigator.clipboard.writeText(text).then(() => {
-      const btn = document.querySelector('button');
       btn.textContent = 'Copied!';
       setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
     });
-  }
+  });
 </script>
 </body>
 </html>`;

@@ -30,7 +30,9 @@ export function registerEnumCommands(
         const content = await readFile(uris[0].fsPath, 'utf-8');
         const count = await importOutputToFindings(content, enumProvider);
         void vscode.window.showInformationMessage(
-          count > 0 ? `Imported ${count} finding(s).` : 'No findings detected in file.',
+          count > 0
+            ? `Imported ${count} new finding(s).`
+            : 'No new findings (supported: nmap text/XML, gobuster, ffuf JSON/text).',
         );
         logger.info(`Imported ${count} findings from ${uris[0].fsPath}`);
       } catch (e) {
@@ -86,6 +88,27 @@ export function registerEnumCommands(
       }
       await vscode.env.clipboard.writeText(value);
       void vscode.window.showInformationMessage(`Copied: ${value}`);
+    }),
+
+    vscode.commands.registerCommand('htb.enum.removeFinding', (arg?: unknown) => {
+      const finding = (arg as { finding?: EnumFinding } | undefined)?.finding;
+      if (finding) {
+        enumProvider.removeFinding(finding);
+      }
+    }),
+
+    vscode.commands.registerCommand('htb.enum.clearFindings', async () => {
+      if (enumProvider.findings.length === 0) {
+        return;
+      }
+      const ok = await vscode.window.showWarningMessage(
+        `Remove all ${enumProvider.findings.length} findings for this box?`,
+        { modal: true },
+        'Clear',
+      );
+      if (ok === 'Clear') {
+        enumProvider.clear();
+      }
     }),
 
     vscode.commands.registerCommand('htb.enum.showVisualizer', () => {

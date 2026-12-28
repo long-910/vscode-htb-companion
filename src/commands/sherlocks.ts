@@ -4,6 +4,17 @@ import type { SherlocksProvider } from '../views/sherlocksTree.js';
 import type { HtbSherlock } from '../types/htb.js';
 import type { Logger } from '../utils/logger.js';
 
+function sherlockFromArg(arg: unknown): HtbSherlock | undefined {
+  if (typeof arg !== 'object' || arg === null) {
+    return undefined;
+  }
+  const inner = (arg as { sherlock?: unknown }).sherlock;
+  const candidate = (inner ?? arg) as HtbSherlock;
+  return typeof candidate.id === 'number' && typeof candidate.name === 'string'
+    ? candidate
+    : undefined;
+}
+
 export function registerSherlocksCommands(
   context: vscode.ExtensionContext,
   apiClient: HtbApiClient,
@@ -11,20 +22,23 @@ export function registerSherlocksCommands(
   logger: Logger,
 ): void {
   context.subscriptions.push(
-    vscode.commands.registerCommand(
-      'htb.sherlocks.refresh',
-      () => void loadSherlocks(apiClient, sherlocksProvider, logger),
+    vscode.commands.registerCommand('htb.sherlocks.refresh', () =>
+      loadSherlocks(apiClient, sherlocksProvider, logger),
     ),
 
-    vscode.commands.registerCommand(
-      'htb.sherlocks.open',
-      (sherlock: HtbSherlock) => void openSherlock(sherlock),
-    ),
+    vscode.commands.registerCommand('htb.sherlocks.open', async (arg?: unknown) => {
+      const sherlock = sherlockFromArg(arg);
+      if (sherlock) {
+        await openSherlock(apiClient, sherlock, logger);
+      }
+    }),
 
-    vscode.commands.registerCommand(
-      'htb.sherlocks.downloadFiles',
-      (sherlock: HtbSherlock) => void downloadSherlockFiles(sherlock),
-    ),
+    vscode.commands.registerCommand('htb.sherlocks.downloadFiles', async (arg?: unknown) => {
+      const sherlock = sherlockFromArg(arg);
+      if (sherlock) {
+        await downloadSherlockFiles(apiClient, sherlock, logger);
+      }
+    }),
   );
 }
 
@@ -44,23 +58,24 @@ export async function loadSherlocks(
   }
 }
 
-async function openSherlock(sherlock: HtbSherlock): Promise<void> {
-  const choices: string[] = [];
-  if (sherlock.filesUrl) {
-    choices.push('Download Files');
-  }
-  choices.push('Open in Browser', 'Copy Name');
-
-  const pick = await vscode.window.showQuickPick(choices, {
-    title: `${sherlock.name} — ${sherlock.difficulty} · ${sherlock.category}`,
-    placeHolder: sherlock.description ?? 'Select action',
-  });
+async function openSherlock(
+  apiClient: HtbApiClient,
+  sherlock: HtbSherlock,
+  logger: Logger,
+): Promise<void> {
+  const pick = await vscode.window.showQuickPick(
+    ['Download Files', 'Open in Browser', 'Copy Name'],
+    {
+      title: `${sherlock.name} — ${sherlock.difficulty} · ${sherlock.category}`,
+      placeHolder: 'Select an action',
+    },
+  );
 
   if (pick === 'Download Files') {
-    await downloadSherlockFiles(sherlock);
+    await downloadSherlockFiles(apiClient, sherlock, logger);
   } else if (pick === 'Open in Browser') {
     await vscode.env.openExternal(
-      vscode.Uri.parse(`https://app.hackthebox.com/sherlocks/${sherlock.id}`),
+      vscode.Uri.parse(`https://app.hackthebox.com/sherlocks/${encodeURIComponent(sherlock.name)}`),
     );
   } else if (pick === 'Copy Name') {
     await vscode.env.clipboard.writeText(sherlock.name);
@@ -68,10 +83,23 @@ async function openSherlock(sherlock: HtbSherlock): Promise<void> {
   }
 }
 
-async function downloadSherlockFiles(sherlock: HtbSherlock): Promise<void> {
-  if (!sherlock.filesUrl) {
-    void vscode.window.showWarningMessage(`No download available for ${sherlock.name}.`);
-    return;
+async function downloadSherlockFiles(
+  apiClient: HtbApiClient,
+  sherlock: HtbSherlock,
+  logger: Logger,
+): Promise<void> {
+  try {
+    const url = await apiClient.getSherlockDownloadLink(sherlock.id);
+    if (!url) {
+      void vscode.window.showWarningMessage(`No download is available for ${sherlock.name}.`);
+      return;
+    }
+    // The link is short-lived; hand it to the browser so the user chooses
+    // where the (often large) archive goes.
+    await vscode.env.openExternal(vscode.Uri.parse(url));
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    void vscode.window.showErrorMessage(`Could not get the download link: ${msg}`);
+    logger.error(`downloadSherlockFiles: ${msg}`);
   }
-  await vscode.env.openExternal(vscode.Uri.parse(sherlock.filesUrl));
 }

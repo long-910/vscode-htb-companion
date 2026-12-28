@@ -9,6 +9,10 @@
 
 **Hack The Box 的 VS Code 集成扩展** — 无需离开编辑器，即可管理靶机、追踪发现、获取 AI 提示并导出 Writeup。
 
+> HTB Companion 是非官方的社区扩展，与 Hack The Box 没有隶属、认可或赞助关系。"Hack The Box" 和 "HTB" 是其各自所有者的商标。
+
+> Hack The Box 只允许公开**已退役**内容的解法（[Writeup 指南](https://help.hackthebox.com/en/articles/5188925-streaming-writeups-walkthrough-guidelines)）。
+
 ---
 
 ## 设计理念
@@ -56,7 +60,7 @@ HTB Companion 是一款**辅助工具，而非攻击工具**。
 | **HTB App Token** | 在 [app.hackthebox.com/account-settings](https://app.hackthebox.com/account-settings) → *App Tokens* 中生成 |
 | **OpenVPN** | VPN 功能所需。通过系统包管理器或 [openvpn.net](https://openvpn.net/community-downloads/) 安装。**不支持** OpenVPN Connect（GUI 版）|
 | **.ovpn 文件** | 从 HTB → *Labs* → *Access* 下载 |
-| **AI 扩展** *(可选)* | AI 提示功能需要 [GitHub Copilot](https://marketplace.visualstudio.com/items?itemName=GitHub.copilot) 或 [Claude for VS Code](https://marketplace.visualstudio.com/items?itemName=Anthropic.claude-code) |
+| **AI 扩展** *(可选)* | AI 提示功能需要通过 VS Code Language Model API 提供聊天模型的扩展（例如 [GitHub Copilot Chat](https://marketplace.visualstudio.com/items?itemName=GitHub.copilot-chat)） |
 
 ---
 
@@ -136,7 +140,7 @@ HTB: Sign In
 
 ### 枚举可视化器
 
-运行 **HTB: Show Enumeration Visualizer** 打开 Webview 面板：
+运行 **HTB: Show Enumeration Map** 打开 Webview 面板：
 
 - **端口与服务**表格（协议、服务名称、版本）
 - 目录、子域名、用户、CVE、笔记分组显示
@@ -196,7 +200,7 @@ HTB: Sign In
 | `HTB: Select VPN Server` | 选择其他 `.ovpn` 文件 |
 | `HTB: Import Scan Output` | 解析 nmap / gobuster / ffuf 文件 → 枚举面板 |
 | `HTB: Add Finding` | 手动向枚举面板添加发现事项 |
-| `HTB: Show Enumeration Visualizer` | 打开包含发现事项地图和 MITRE ATT&CK 表格的 Webview |
+| `HTB: Show Enumeration Map` | 打开包含发现事项地图和 MITRE ATT&CK 表格的 Webview |
 | `HTB: Capture Command for Writeup` | 带分段标签记录命令（支持自动截图） |
 | `HTB AI: Suggest Next Step` | AI 驱动的下一步建议（`Ctrl+Alt+N`） |
 | `HTB AI: Analyze Output` | 将选中文本／剪贴板发送给 AI 分析 |
@@ -226,9 +230,7 @@ HTB: Sign In
 | `htb.ai.contextMode` | `current-box` | 发送给 AI 的上下文量：`minimal`、`current-box`、`full-history` |
 | `htb.ai.confirmBeforeSend` | `false` | 发送给 AI 前显示上下文审查面板 |
 | `htb.enum.autoImportFromTerminal` | `true` | 自动解析终端中检测到的扫描输出 |
-| `htb.writeup.captureScreenshots` | `true` | 捕获命令时自动截图 |
-| `htb.writeup.passwordProtect` | `false` | 加密 Writeup 输出（符合 HTB Retired Machine 政策） |
-| `htb.telemetry` | `false` | 匿名遥测（默认关闭） |
+| `htb.writeup.captureScreenshots` | `false` | 捕获命令时截取选定区域 |
 
 ---
 
@@ -246,7 +248,7 @@ HTB: Sign In
 - HTB App Token 存储在 **VS Code 的 Secret Storage**（操作系统密钥链）中——绝不写入设置文件或明文文件。
 - 密码和 Flag 在所有日志和输出面板中均被脱敏处理。
 - AI 上下文在传输前自动屏蔽 Flag、密码和 SSH 密钥。
-- 遥测**默认关闭**。
+- 不收集任何遥测数据。
 
 详情请参阅 [SECURITY.md](SECURITY.md)。
 

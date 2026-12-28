@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - Unreleased
+
+Marketplace readiness release.
+
+### Fixed
+
+- Flag submission: machine flags (32 hex characters) were rejected by the input box; the difficulty rating is now sent on HTB's 10–100 scale and a wrong flag is reported as rejected instead of as an error
+- Spawn / terminate / reset now use the HTB endpoints and `machine_id` payloads (VIP: `/vm/spawn`, free: `/machine/play/{id}`)
+- Machines could not be spawned from the UI: tree items now have inline and right-click actions, and commands run from the Command Palette ask which machine to use
+- Retired Machines and Starting Point lists were loaded but never shown; they are now views
+- Sherlocks view stayed on "Loading…" forever; Sherlocks now include retired ones and download through the API's download link
+- Enumeration findings were lost on reload; they are now saved to `.htb/findings.json` per box
+- nmap XML import never picked up service names or versions
+- "Draft Writeup" had nothing to fill: the scaffold already replaced the command-log placeholders with empty text, and recon / enumeration / loot sections were missing from the template
+- Enumeration Map inserted scan output into the webview unescaped (script injection from service banners); everything is escaped and scripts need a nonce
+- VPN: `windows-uac` crashed; Linux `sudo` could never show a password prompt (now pkexec, or sudo in an "HTB VPN" terminal); the tunnel survives window reloads
+- Pwnbox SSH config duplicated its comment on each run and failed when `~/.ssh` did not exist
+- A network error during start-up no longer deletes the stored App Token
+
+### Added
+
+- Automatic import of nmap / gobuster / ffuf output from the integrated terminal (`htb.enum.autoImportFromTerminal`, shell integration, trusted workspaces only)
+- Spawn waits for the IP and offers to open the workspace; `HTB_TARGET` follows the machine's current IP
+- `HTB: Show Log`, `HTB: Clear All Findings`, remove-finding action, view toolbar buttons and welcome content
+- `htb.workspaceTemplate = minimal`, `htb.vpn.autoDisconnectOnTerminate` and `htb.ai.provider = claude` now work
+- AI answers open as a Markdown document and can be cancelled
+- Export warns that HTB only allows publishing writeups for retired machines
+
+### Changed
+
+- New icon (no third-party logos); Marketplace metadata (categories, keywords, gallery banner, Q&A)
+- Activates on start-up so the status bar sign-in shortcut is always available
+- Screenshots on "Capture Command" are now opt-in (`htb.writeup.captureScreenshots` defaults to `false`)
+
+### Removed
+
+- Settings that did nothing: `htb.telemetry`, `htb.writeup.passwordProtect`
+
 ## [0.6.0] - 2026-05-17
 
 ### Added
