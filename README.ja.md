@@ -9,6 +9,10 @@
 
 **Hack The Box を VS Code から操作する拡張機能** — マシンの管理、発見事項のトラッキング、AI ヒントの取得、ライトアップのエクスポートをエディタから離れずに行えます。
 
+> HTB Companion は非公式のコミュニティ製拡張機能で、Hack The Box とは提携・承認・後援の関係にありません。「Hack The Box」「HTB」は各権利者の商標です。
+
+> Hack The Box が公開を認めているのは**リタイア済み**コンテンツの解法だけです（[ライトアップのガイドライン](https://help.hackthebox.com/en/articles/5188925-streaming-writeups-walkthrough-guidelines)）。
+
 ---
 
 ## コンセプト
@@ -56,7 +60,7 @@ nmap・gobuster・ffuf などのセキュリティツールをこの拡張機能
 | **HTB App Token** | [app.hackthebox.com/account-settings](https://app.hackthebox.com/account-settings) → *App Tokens* で生成 |
 | **OpenVPN** | VPN 機能に必要。OS のパッケージマネージャーまたは [openvpn.net](https://openvpn.net/community-downloads/) からインストール。OpenVPN Connect（GUI 版）は**非対応** |
 | **.ovpn ファイル** | HTB → *Labs* → *Access* からダウンロード |
-| **AI 拡張機能** *(任意)* | AI ヒント機能には [GitHub Copilot](https://marketplace.visualstudio.com/items?itemName=GitHub.copilot) または [Claude for VS Code](https://marketplace.visualstudio.com/items?itemName=Anthropic.claude-code) が必要 |
+| **AI 拡張機能** *(任意)* | AI ヒント機能には VS Code の Language Model API でチャットモデルを提供する拡張機能（[GitHub Copilot Chat](https://marketplace.visualstudio.com/items?itemName=GitHub.copilot-chat) など）が必要 |
 
 ---
 
@@ -136,7 +140,7 @@ nmap・gobuster・ffuf を実行後、出力ファイルを直接**列挙**パ�
 
 ### 列挙ビジュアライザー
 
-**HTB: Show Enumeration Visualizer** を実行すると Webview パネルが開きます：
+**HTB: Show Enumeration Map** を実行すると Webview パネルが開きます：
 
 - **ポート＆サービス**テーブル（プロトコル・サービス名・バージョン）
 - ディレクトリ・サブドメイン・ユーザー・CVE・メモのグループ表示
@@ -194,7 +198,7 @@ nmap・gobuster・ffuf を実行後、出力ファイルを直接**列挙**パ�
 | `HTB: Select VPN Server` | 別の `.ovpn` ファイルを選択 |
 | `HTB: Import Scan Output` | nmap / gobuster / ffuf ファイルを列挙パネルに取り込む |
 | `HTB: Add Finding` | 列挙パネルに発見事項を手動追加 |
-| `HTB: Show Enumeration Visualizer` | 発見事項マップと MITRE ATT&CK テーブルの Webview を開く |
+| `HTB: Show Enumeration Map` | 発見事項マップと MITRE ATT&CK テーブルの Webview を開く |
 | `HTB: Capture Command for Writeup` | セクションタグ付きでコマンドを記録（スクリーンショット自動撮影対応） |
 | `HTB AI: Suggest Next Step` | AI による次のステップ提案（`Ctrl+Alt+N`） |
 | `HTB AI: Analyze Output` | 選択テキスト／クリップボードを AI で解析 |
@@ -216,7 +220,7 @@ nmap・gobuster・ffuf を実行後、出力ファイルを直接**列挙**パ�
 | `htb.vpn.openvpnPath` | *(自動)* | `openvpn` バイナリのパス。空の場合は PATH から自動検出 |
 | `htb.vpn.configDirectory` | `~/htb/vpn` | `.ovpn` ファイルを置くディレクトリ |
 | `htb.vpn.defaultConfig` | *(なし)* | Connect VPN でプロンプトなしに使用するデフォルト `.ovpn` |
-| `htb.vpn.elevationStrategy` | `auto` | 昇格方法：`auto`・`sudo`・`pkexec`・`none`・`windows-uac` |
+| `htb.vpn.elevationStrategy` | `auto` | 昇格方法：`auto`・`pkexec`・`sudo`（ターミナルで入力）・`osascript`・`windows-uac`・`none` |
 | `htb.vpn.autoDisconnectOnTerminate` | `false` | マシン終了時に VPN を自動切断 |
 | `htb.vpn.healthCheckIntervalSec` | `10` | VPN ヘルスチェックの間隔（秒） |
 | `htb.ai.provider` | `auto` | AI プロバイダ：`auto`・`copilot`・`claude`・`off` |
@@ -224,9 +228,7 @@ nmap・gobuster・ffuf を実行後、出力ファイルを直接**列挙**パ�
 | `htb.ai.contextMode` | `current-box` | AI に送るコンテキスト量：`minimal`・`current-box`・`full-history` |
 | `htb.ai.confirmBeforeSend` | `false` | AI への送信前にコンテキストレビューパネルを表示 |
 | `htb.enum.autoImportFromTerminal` | `true` | ターミナルで検出したスキャン出力を自動インポート |
-| `htb.writeup.captureScreenshots` | `true` | コマンドキャプチャ時にスクリーンショットを自動撮影 |
-| `htb.writeup.passwordProtect` | `false` | ライトアップ出力を暗号化 |
-| `htb.telemetry` | `false` | 匿名テレメトリ（デフォルト OFF） |
+| `htb.writeup.captureScreenshots` | `false` | コマンドキャプチャ時に範囲スクリーンショットを撮影 |
 
 ---
 
@@ -235,7 +237,7 @@ nmap・gobuster・ffuf を実行後、出力ファイルを直接**列挙**パ�
 - HTB App Token は **VS Code の Secret Storage**（OS キーチェーン）に保存。設定ファイルや平文ファイルには書き込みません。
 - パスワードとフラグはすべてのログと出力パネルでマスクされます。
 - AI コンテキストはフラグ・パスワード・SSH キーを送信前に自動マスクします。
-- テレメトリは**デフォルト OFF**です。
+- テレメトリは収集しません。
 
 詳しくは [SECURITY.md](SECURITY.md) をご覧ください。
 

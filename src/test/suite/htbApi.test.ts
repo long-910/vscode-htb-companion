@@ -5,6 +5,9 @@ import {
   HtbAuthError,
   HtbApiError,
   HtbRateLimitError,
+  normalizeMachine,
+  normalizeProfile,
+  normalizeSherlock,
 } from '../../services/htbApi.js';
 import type { Logger } from '../../utils/logger.js';
 
@@ -121,6 +124,121 @@ suite('HtbApiClient', function () {
     const headers = fetchStub.firstCall.args[1]?.headers as Headers;
     assert.ok(headers instanceof Headers);
     assert.strictEqual(headers.get('Authorization'), 'Bearer my-secret-token');
+  });
+});
+
+suite('HtbApiClient machine actions', function () {
+  let fetchStub: FetchStub;
+
+  setup(() => {
+    fetchStub = sinon.stub(globalThis, 'fetch') as FetchStub;
+  });
+
+  teardown(() => sinon.restore());
+
+  const bodyOf = (call: number) =>
+    JSON.parse(String(fetchStub.getCall(call).args[1]?.body ?? '{}')) as Record<string, unknown>;
+  const urlOf = (call: number) => String(fetchStub.getCall(call).args[0]);
+
+  test('VIP users spawn with POST /vm/spawn {machine_id}', async () => {
+    fetchStub
+      .onCall(0)
+      .resolves(
+        makeFetchResponse({ info: { id: 1, name: 'me', rank: 'Hacker', canAccessVIP: true } }),
+      );
+    fetchStub.onCall(1).resolves(makeFetchResponse({ message: 'Machine deployed' }));
+    const client = new HtbApiClient(async () => 't', noopLogger);
+    await client.verifyToken();
+    assert.ok(client.isVip);
+    await client.spawnMachine(42);
+    assert.ok(urlOf(1).endsWith('/vm/spawn'));
+    assert.deepStrictEqual(bodyOf(1), { machine_id: 42 });
+  });
+
+  test('free users spawn with POST /machine/play/{id}', async () => {
+    fetchStub.resolves(makeFetchResponse({ message: 'Playing' }));
+    const client = new HtbApiClient(async () => 't', noopLogger);
+    await client.spawnMachine(42);
+    assert.ok(urlOf(0).endsWith('/machine/play/42'));
+  });
+
+  test('terminate and reset send machine_id', async () => {
+    fetchStub.resolves(makeFetchResponse({ message: 'ok' }));
+    const client = new HtbApiClient(async () => 't', noopLogger);
+    await client.terminateMachine(7);
+    await client.resetMachine(7);
+    assert.deepStrictEqual(bodyOf(0), { machine_id: 7 });
+    assert.ok(urlOf(1).endsWith('/vm/reset'));
+    assert.deepStrictEqual(bodyOf(1), { machine_id: 7 });
+  });
+
+  test('submitFlag scales the rating to 10–100 and reports success', async () => {
+    fetchStub.resolves(makeFetchResponse({ message: 'Congratulations! User owned' }));
+    const client = new HtbApiClient(async () => 't', noopLogger);
+    const result = await client.submitFlag(9, 'a'.repeat(32), 4);
+    assert.strictEqual(result.success, true);
+    assert.deepStrictEqual(bodyOf(0), { id: 9, flag: 'a'.repeat(32), difficulty: 40 });
+  });
+
+  test('submitFlag treats a 400 "Incorrect flag" as a rejected flag, not an error', async () => {
+    fetchStub.resolves(makeFetchResponse({ message: 'Incorrect flag!' }, 400));
+    const client = new HtbApiClient(async () => 't', noopLogger);
+    const result = await client.submitFlag(9, 'b'.repeat(32), 5);
+    assert.strictEqual(result.success, false);
+    assert.strictEqual(result.message, 'Incorrect flag!');
+  });
+
+  test('getStartingPoint reads data.machines', async () => {
+    fetchStub.resolves(makeFetchResponse({ data: { machines: [{ id: 1, name: 'Meow' }] } }));
+    const client = new HtbApiClient(async () => 't', noopLogger);
+    const list = await client.getStartingPoint(1);
+    assert.strictEqual(list[0]?.name, 'Meow');
+  });
+
+  test('network failures become HtbApiError with a readable message', async () => {
+    fetchStub.rejects(new TypeError('fetch failed'));
+    const client = new HtbApiClient(async () => 't', noopLogger);
+    await assert.rejects(
+      () => client.listActiveMachines(),
+      (err: Error) => err.name === 'HtbApiError' && /Could not reach/.test(err.message),
+    );
+  });
+});
+
+suite('HTB API normalisation', () => {
+  test('normalizeMachine prefers difficultyText over a numeric difficulty', () => {
+    const m = normalizeMachine({
+      id: 1,
+      name: 'Box',
+      os: 'Linux',
+      difficulty: 30,
+      difficultyText: 'Easy',
+    });
+    assert.strictEqual(m.difficulty, 'Easy');
+    const m2 = normalizeMachine({ id: 2, name: 'Box2', difficulty_text: 'Hard' });
+    assert.strictEqual(m2.difficulty, 'Hard');
+  });
+
+  test('normalizeProfile derives the subscription from canAccessVIP', () => {
+    assert.strictEqual(normalizeProfile({ id: 1, name: 'a' }).subscription, 'free');
+    assert.strictEqual(
+      normalizeProfile({ id: 1, name: 'a', canAccessVIP: true }).subscription,
+      'vip',
+    );
+    assert.strictEqual(
+      normalizeProfile({ id: 1, name: 'a', canAccessVIP: true, isDedicatedVip: true }).subscription,
+      'vip+',
+    );
+  });
+
+  test('normalizeSherlock maps category_name and is_owned', () => {
+    const s = normalizeSherlock(
+      { id: 3, name: 'Brutus', category_name: 'DFIR', is_owned: true },
+      'retired',
+    );
+    assert.strictEqual(s.category, 'DFIR');
+    assert.strictEqual(s.isSolved, true);
+    assert.strictEqual(s.state, 'retired');
   });
 });
 

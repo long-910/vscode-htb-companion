@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import type { EnumFinding } from '../types/findings.js';
 
 // ─── Tree Items ────────────────────────────────────────────────────────────────
@@ -65,6 +67,7 @@ class FindingItem extends vscode.TreeItem {
         `Discovered: ${new Date(finding.timestamp).toLocaleString()}`,
     );
     this.contextValue = `enumFinding_${finding.type}`;
+    this.tooltip.appendMarkdown('\n\n_Click to copy._');
 
     this.command = {
       command: 'htb.enum.copyFinding',
@@ -83,22 +86,85 @@ export class EnumerationProvider implements vscode.TreeDataProvider<EnumTreeItem
   readonly onDidChangeTreeData = this._onChange.event;
 
   private _findings: EnumFinding[] = [];
+  private _storePath: string | undefined;
+
+  /**
+   * Bind the provider to a box workspace's `.htb/findings.json` so findings
+   * survive window reloads. Loads whatever is already stored there.
+   */
+  async attach(storePath: string | undefined): Promise<void> {
+    this._storePath = storePath;
+    this._findings = [];
+    if (storePath) {
+      try {
+        const parsed = JSON.parse(await readFile(storePath, 'utf-8')) as unknown;
+        if (Array.isArray(parsed)) {
+          this._findings = parsed.filter(
+            (f): f is EnumFinding =>
+              typeof f === 'object' &&
+              f !== null &&
+              typeof (f as EnumFinding).type === 'string' &&
+              typeof (f as EnumFinding).value === 'string',
+          );
+        }
+      } catch {
+        /* no findings stored yet */
+      }
+    }
+    this._onChange.fire();
+  }
+
+  get storePath(): string | undefined {
+    return this._storePath;
+  }
 
   update(findings: EnumFinding[]): void {
     this._findings = findings;
     this._onChange.fire();
+    void this.persist();
   }
 
-  addFindings(newFindings: EnumFinding[]): void {
-    const existing = new Set(this._findings.map((f) => `${f.type}:${f.value}:${f.source}`));
-    const deduped = newFindings.filter((f) => !existing.has(`${f.type}:${f.value}:${f.source}`));
-    this._findings = [...this._findings, ...deduped];
+  /** Adds findings, skipping duplicates. Returns how many were new. */
+  addFindings(newFindings: EnumFinding[]): number {
+    const key = (f: EnumFinding) => `${f.type}:${f.value}`;
+    const existing = new Set(this._findings.map(key));
+    const deduped: EnumFinding[] = [];
+    for (const f of newFindings) {
+      if (!existing.has(key(f))) {
+        existing.add(key(f));
+        deduped.push(f);
+      }
+    }
+    if (deduped.length > 0) {
+      this._findings = [...this._findings, ...deduped];
+      this._onChange.fire();
+      void this.persist();
+    }
+    return deduped.length;
+  }
+
+  removeFinding(finding: EnumFinding): void {
+    this._findings = this._findings.filter((f) => f !== finding);
     this._onChange.fire();
+    void this.persist();
   }
 
   clear(): void {
     this._findings = [];
     this._onChange.fire();
+    void this.persist();
+  }
+
+  private async persist(): Promise<void> {
+    if (!this._storePath) {
+      return;
+    }
+    try {
+      await mkdir(dirname(this._storePath), { recursive: true });
+      await writeFile(this._storePath, JSON.stringify(this._findings, null, 2), 'utf-8');
+    } catch {
+      /* best effort; the tree still shows the findings */
+    }
   }
 
   get findings(): ReadonlyArray<EnumFinding> {
@@ -152,17 +218,26 @@ export class EnumerationProvider implements vscode.TreeDataProvider<EnumTreeItem
 
 // ─── Import command logic ──────────────────────────────────────────────────────
 
+export function stripAnsi(text: string): string {
+  return text.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\r/g, '');
+}
+
+/** Parses scan output and adds the findings. Returns the number of new findings. */
 export async function importOutputToFindings(
-  output: string,
+  rawOutput: string,
   provider: EnumerationProvider,
 ): Promise<number> {
+  const output = stripAnsi(rawOutput);
   const { parseNmapText } = await import('../services/parsers/nmap.js');
   const { parseGobusterOutput } = await import('../services/parsers/gobuster.js');
   const { parseFfufJson, parseFfufText } = await import('../services/parsers/ffuf.js');
 
   let findings: EnumFinding[] = [];
 
-  if (/^\d+\/(tcp|udp)\s+open/m.test(output) || /^Starting Nmap/m.test(output)) {
+  if (/<nmaprun[\s>]/.test(output)) {
+    const { parseNmapXml } = await import('../services/parsers/nmap.js');
+    findings = parseNmapXml(output);
+  } else if (/^\d+\/(tcp|udp)\s+open/m.test(output) || /^Starting Nmap/m.test(output)) {
     findings = parseNmapText(output);
   } else if (/^Found:|^\//m.test(output)) {
     findings = parseGobusterOutput(output);
@@ -174,8 +249,5 @@ export async function importOutputToFindings(
     }
   }
 
-  if (findings.length > 0) {
-    provider.addFindings(findings);
-  }
-  return findings.length;
+  return findings.length > 0 ? provider.addFindings(findings) : 0;
 }

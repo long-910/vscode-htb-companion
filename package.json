@@ -1,8 +1,8 @@
 {
   "name": "vscode-htb-companion",
   "displayName": "HTB Companion",
-  "description": "Hack The Box integration for VS Code — manage machines, organize notes, track flags, and get AI-assisted hints without leaving your editor.",
-  "version": "0.6.0",
+  "description": "Hack The Box in VS Code: browse and spawn machines, connect the VPN, submit flags, collect nmap/gobuster/ffuf findings, draft writeups and get spoiler-controlled AI hints.",
+  "version": "0.7.0",
   "publisher": "long-kudo",
   "license": "MIT",
   "engines": {
@@ -10,16 +10,24 @@
   },
   "icon": "images/icon.png",
   "categories": [
-    "Other",
-    "Education"
+    "Education",
+    "AI",
+    "Other"
   ],
   "keywords": [
     "hackthebox",
+    "hack the box",
     "htb",
     "ctf",
+    "pentest",
     "pentesting",
     "security",
-    "cybersecurity"
+    "cybersecurity",
+    "openvpn",
+    "nmap",
+    "writeup",
+    "oscp",
+    "sherlocks"
   ],
   "repository": {
     "type": "git",
@@ -35,14 +43,12 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Terminal output capture is disabled in untrusted workspaces."
+      "description": "Automatic import of nmap/gobuster/ffuf output from the terminal is turned off in untrusted workspaces."
     }
   },
   "main": "./dist/extension.js",
-  "l10n": "./l10n",
   "activationEvents": [
-    "onView:htbCompanion.machines",
-    "onCommand:htb.signIn"
+    "onStartupFinished"
   ],
   "contributes": {
     "viewsContainers": {
@@ -69,8 +75,14 @@
           "name": "Machines"
         },
         {
-          "id": "htbCompanion.recentBoxes",
-          "name": "Recent Boxes"
+          "id": "htbCompanion.retired",
+          "name": "Retired Machines",
+          "visibility": "collapsed"
+        },
+        {
+          "id": "htbCompanion.startingPoint",
+          "name": "Starting Point",
+          "visibility": "collapsed"
         },
         {
           "id": "htbCompanion.enumeration",
@@ -78,7 +90,13 @@
         },
         {
           "id": "htbCompanion.sherlocks",
-          "name": "Sherlocks"
+          "name": "Sherlocks",
+          "visibility": "collapsed"
+        },
+        {
+          "id": "htbCompanion.recentBoxes",
+          "name": "Recent Boxes",
+          "visibility": "collapsed"
         }
       ]
     },
@@ -86,91 +104,139 @@
       {
         "command": "htb.signIn",
         "title": "Sign In",
-        "category": "HTB"
+        "category": "HTB",
+        "icon": "$(sign-in)"
       },
       {
         "command": "htb.signOut",
         "title": "Sign Out",
-        "category": "HTB"
+        "category": "HTB",
+        "icon": "$(sign-out)"
       },
       {
         "command": "htb.refresh",
         "title": "Refresh",
-        "category": "HTB"
+        "category": "HTB",
+        "icon": "$(refresh)"
       },
       {
-        "command": "htb.openBoxWorkspace",
-        "title": "Open Box Workspace",
+        "command": "htb.showLog",
+        "title": "Show Log",
         "category": "HTB"
       },
       {
         "command": "htb.spawnMachine",
         "title": "Spawn Machine",
-        "category": "HTB"
+        "category": "HTB",
+        "icon": "$(play)"
       },
       {
         "command": "htb.terminateMachine",
         "title": "Terminate Machine",
-        "category": "HTB"
+        "category": "HTB",
+        "icon": "$(debug-stop)"
       },
       {
         "command": "htb.resetMachine",
         "title": "Reset Machine",
+        "category": "HTB",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "htb.openBoxWorkspace",
+        "title": "Open Box Workspace",
+        "category": "HTB",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "htb.openRecentBox",
+        "title": "Open Recent Box Workspace",
         "category": "HTB"
       },
       {
         "command": "htb.submitFlag",
         "title": "Submit Flag…",
-        "category": "HTB"
+        "category": "HTB",
+        "icon": "$(flag)"
       },
       {
         "command": "htb.copyTargetIp",
         "title": "Copy Target IP",
-        "category": "HTB"
+        "category": "HTB",
+        "icon": "$(copy)"
       },
       {
         "command": "htb.openMachineInBrowser",
-        "title": "Open in Browser",
+        "title": "Open on Hack The Box",
+        "category": "HTB",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "htb.machines.loadMoreRetired",
+        "title": "Load More Retired Machines",
         "category": "HTB"
       },
       {
         "command": "htb.vpn.connect",
         "title": "Connect VPN",
-        "category": "HTB"
+        "category": "HTB",
+        "icon": "$(plug)"
       },
       {
         "command": "htb.vpn.disconnect",
         "title": "Disconnect VPN",
-        "category": "HTB"
+        "category": "HTB",
+        "icon": "$(debug-disconnect)"
       },
       {
         "command": "htb.vpn.selectServer",
-        "title": "Select VPN Server",
+        "title": "Select VPN Configuration…",
         "category": "HTB"
       },
       {
         "command": "htb.enum.addFinding",
         "title": "Add Finding",
-        "category": "HTB"
+        "category": "HTB",
+        "icon": "$(add)"
       },
       {
         "command": "htb.enum.importNmap",
-        "title": "Import Nmap XML/Output",
+        "title": "Import Scan Output (nmap / gobuster / ffuf)",
+        "category": "HTB",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "htb.enum.copyFinding",
+        "title": "Copy Finding",
         "category": "HTB"
       },
       {
+        "command": "htb.enum.removeFinding",
+        "title": "Remove Finding",
+        "category": "HTB",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "htb.enum.clearFindings",
+        "title": "Clear All Findings",
+        "category": "HTB",
+        "icon": "$(clear-all)"
+      },
+      {
         "command": "htb.enum.showVisualizer",
-        "title": "Show Enumeration Visualizer",
-        "category": "HTB"
+        "title": "Show Enumeration Map",
+        "category": "HTB",
+        "icon": "$(type-hierarchy)"
       },
       {
         "command": "htb.ai.suggestNext",
         "title": "Suggest Next Step",
-        "category": "HTB AI"
+        "category": "HTB AI",
+        "icon": "$(sparkle)"
       },
       {
         "command": "htb.ai.analyzeOutput",
-        "title": "Analyze Output",
+        "title": "Analyze Selected Output",
         "category": "HTB AI"
       },
       {
@@ -180,7 +246,7 @@
       },
       {
         "command": "htb.ai.setHintLevel",
-        "title": "Set AI Hint Level",
+        "title": "Set Hint Level",
         "category": "HTB AI"
       },
       {
@@ -217,26 +283,202 @@
       {
         "command": "htb.sherlocks.downloadFiles",
         "title": "Download Sherlock Files",
-        "category": "HTB"
+        "category": "HTB",
+        "icon": "$(cloud-download)"
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "htb.openRecentBox",
+          "when": "false"
+        },
+        {
+          "command": "htb.machines.loadMoreRetired",
+          "when": "false"
+        },
+        {
+          "command": "htb.enum.copyFinding",
+          "when": "false"
+        },
+        {
+          "command": "htb.enum.removeFinding",
+          "when": "false"
+        },
+        {
+          "command": "htb.sherlocks.open",
+          "when": "false"
+        },
+        {
+          "command": "htb.sherlocks.downloadFiles",
+          "when": "false"
+        },
+        {
+          "command": "htb.signOut",
+          "when": "htb.signedIn"
+        },
+        {
+          "command": "htb.terminateMachine",
+          "when": "htb.hasActiveMachine"
+        },
+        {
+          "command": "htb.resetMachine",
+          "when": "htb.hasActiveMachine"
+        },
+        {
+          "command": "htb.submitFlag",
+          "when": "htb.hasActiveMachine"
+        },
+        {
+          "command": "htb.copyTargetIp",
+          "when": "htb.hasActiveMachine"
+        }
+      ],
       "view/title": [
+        {
+          "command": "htb.signIn",
+          "when": "view == htbCompanion.profile && !htb.signedIn",
+          "group": "navigation"
+        },
+        {
+          "command": "htb.refresh",
+          "when": "view == htbCompanion.profile && htb.signedIn",
+          "group": "navigation"
+        },
+        {
+          "command": "htb.signOut",
+          "when": "view == htbCompanion.profile && htb.signedIn",
+          "group": "z"
+        },
+        {
+          "command": "htb.vpn.connect",
+          "when": "view == htbCompanion.activeMachine",
+          "group": "navigation@1"
+        },
+        {
+          "command": "htb.submitFlag",
+          "when": "view == htbCompanion.activeMachine && htb.hasActiveMachine",
+          "group": "navigation@2"
+        },
+        {
+          "command": "htb.terminateMachine",
+          "when": "view == htbCompanion.activeMachine && htb.hasActiveMachine",
+          "group": "navigation@3"
+        },
+        {
+          "command": "htb.spawnMachine",
+          "when": "view == htbCompanion.machines && htb.signedIn",
+          "group": "navigation@1"
+        },
+        {
+          "command": "htb.refresh",
+          "when": "view == htbCompanion.machines && htb.signedIn",
+          "group": "navigation@2"
+        },
+        {
+          "command": "htb.enum.importNmap",
+          "when": "view == htbCompanion.enumeration",
+          "group": "navigation@1"
+        },
+        {
+          "command": "htb.enum.addFinding",
+          "when": "view == htbCompanion.enumeration",
+          "group": "navigation@2"
+        },
+        {
+          "command": "htb.enum.showVisualizer",
+          "when": "view == htbCompanion.enumeration",
+          "group": "navigation@3"
+        },
+        {
+          "command": "htb.enum.clearFindings",
+          "when": "view == htbCompanion.enumeration",
+          "group": "z"
+        },
         {
           "command": "htb.sherlocks.refresh",
           "when": "view == htbCompanion.sherlocks",
           "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "htb.spawnMachine",
+          "when": "viewItem =~ /^htbMachine/",
+          "group": "inline@1"
+        },
+        {
+          "command": "htb.spawnMachine",
+          "when": "viewItem =~ /^htbMachine/",
+          "group": "1_machine@1"
+        },
+        {
+          "command": "htb.openBoxWorkspace",
+          "when": "viewItem =~ /^htbMachine/",
+          "group": "1_machine@2"
+        },
+        {
+          "command": "htb.openMachineInBrowser",
+          "when": "viewItem =~ /^htbMachine/",
+          "group": "1_machine@3"
+        },
+        {
+          "command": "htb.copyTargetIp",
+          "when": "viewItem == htbActiveMachine",
+          "group": "inline@1"
+        },
+        {
+          "command": "htb.copyTargetIp",
+          "when": "viewItem == htbActiveMachine",
+          "group": "1_active@1"
+        },
+        {
+          "command": "htb.openBoxWorkspace",
+          "when": "viewItem == htbActiveMachine",
+          "group": "1_active@2"
+        },
+        {
+          "command": "htb.submitFlag",
+          "when": "viewItem == htbActiveMachine",
+          "group": "1_active@3"
+        },
+        {
+          "command": "htb.openMachineInBrowser",
+          "when": "viewItem == htbActiveMachine",
+          "group": "1_active@4"
+        },
+        {
+          "command": "htb.resetMachine",
+          "when": "viewItem == htbActiveMachine",
+          "group": "2_danger@1"
+        },
+        {
+          "command": "htb.terminateMachine",
+          "when": "viewItem == htbActiveMachine",
+          "group": "2_danger@2"
+        },
+        {
+          "command": "htb.enum.removeFinding",
+          "when": "viewItem =~ /^enumFinding_/",
+          "group": "inline"
+        },
+        {
+          "command": "htb.sherlocks.downloadFiles",
+          "when": "viewItem =~ /^sherlock(Solved|Unsolved)$/",
+          "group": "inline"
         }
       ]
     },
     "keybindings": [
       {
         "command": "htb.submitFlag",
-        "key": "ctrl+alt+f"
+        "key": "ctrl+alt+f",
+        "when": "htb.hasActiveMachine"
       },
       {
         "command": "htb.copyTargetIp",
-        "key": "ctrl+alt+i"
+        "key": "ctrl+alt+i",
+        "when": "htb.hasActiveMachine"
       },
       {
         "command": "htb.ai.suggestNext",
@@ -253,7 +495,7 @@
         "htb.workspaceRoot": {
           "type": "string",
           "default": "~/htb",
-          "description": "Root directory where Box workspaces are created."
+          "description": "Root directory where box workspaces are created (one folder per machine). `~` is expanded."
         },
         "htb.workspaceTemplate": {
           "type": "string",
@@ -263,7 +505,12 @@
             "full"
           ],
           "default": "standard",
-          "description": "Workspace scaffold template. minimal=notes only, standard=notes+scans+loot, full=adds exploits/web/screenshots."
+          "description": "Workspace scaffold template. minimal=notes only, standard=notes+scans+loot, full=adds exploits/web/screenshots.",
+          "enumDescriptions": [
+            "notes.md only",
+            "notes, writeup, scans/ and loot/",
+            "standard plus exploits/ and screenshots/"
+          ]
         },
         "htb.vpn.openvpnPath": {
           "type": "string",
@@ -286,21 +533,31 @@
             "auto",
             "pkexec",
             "sudo",
-            "none",
-            "windows-uac"
+            "osascript",
+            "windows-uac",
+            "none"
           ],
           "default": "auto",
-          "description": "How to gain privileges for OpenVPN. auto=detect best option per OS."
+          "description": "How OpenVPN gets the privileges it needs to create the tunnel.",
+          "enumDescriptions": [
+            "Pick per OS: Windows UAC, macOS admin dialog, Linux polkit (pkexec) or sudo in a terminal",
+            "Linux polkit password dialog",
+            "Run sudo openvpn in an integrated terminal (type your password there)",
+            "macOS administrator password dialog",
+            "Windows UAC prompt",
+            "No elevation (VS Code already runs as root/admin)"
+          ]
         },
         "htb.vpn.autoDisconnectOnTerminate": {
           "type": "boolean",
           "default": false,
-          "description": "Disconnect VPN automatically when terminating a machine."
+          "description": "Disconnect the VPN after 'Terminate Machine'."
         },
         "htb.vpn.healthCheckIntervalSec": {
           "type": "number",
           "default": 10,
-          "description": "How often to check VPN tunnel status (seconds)."
+          "description": "How often to check VPN tunnel status (seconds).",
+          "minimum": 2
         },
         "htb.ai.provider": {
           "type": "string",
@@ -311,7 +568,13 @@
             "off"
           ],
           "default": "auto",
-          "description": "AI provider for hints. 'auto' uses any model available via VSCode Language Model API."
+          "description": "Which chat model HTB AI commands use (via the VS Code Language Model API).",
+          "enumDescriptions": [
+            "Any chat model available through the VS Code Language Model API",
+            "GitHub Copilot models only",
+            "Prefer a Claude model from any provider",
+            "Turn AI hints off"
+          ]
         },
         "htb.ai.hintLevel": {
           "type": "string",
@@ -322,7 +585,13 @@
             "poc"
           ],
           "default": "nudge",
-          "description": "How explicit AI hints should be."
+          "description": "How explicit AI hints should be.",
+          "enumDescriptions": [
+            "A guiding question only",
+            "A high-level approach, no specific exploits",
+            "Relevant MITRE ATT&CK techniques",
+            "A concrete approach or command (may spoil the box)"
+          ]
         },
         "htb.ai.contextMode": {
           "type": "string",
@@ -332,35 +601,36 @@
             "full-history"
           ],
           "default": "current-box",
-          "description": "How much context to send to AI."
+          "description": "How much context to send to AI.",
+          "enumDescriptions": [
+            "Box name, IP, OS and difficulty only",
+            "Plus enumeration findings",
+            "Plus your last 30 captured commands"
+          ]
         },
         "htb.ai.confirmBeforeSend": {
           "type": "boolean",
           "default": false,
-          "description": "Show a review panel before sending context to the AI model."
+          "description": "Show the exact text (with flags, passwords and private keys masked) and ask before anything is sent to the AI model."
         },
         "htb.enum.autoImportFromTerminal": {
           "type": "boolean",
           "default": true,
-          "description": "Automatically parse nmap/gobuster output from terminal."
+          "description": "Parse nmap, gobuster and ffuf output from the integrated terminal into the Enumeration view and log the command for your writeup. Needs terminal shell integration and a trusted workspace."
         },
         "htb.writeup.captureScreenshots": {
           "type": "boolean",
-          "default": true,
-          "description": "Capture screenshots when 'Capture Command' is triggered."
-        },
-        "htb.writeup.passwordProtect": {
-          "type": "boolean",
           "default": false,
-          "description": "Encrypt writeup output (matches HTB Retired Machine policy)."
-        },
-        "htb.telemetry": {
-          "type": "boolean",
-          "default": false,
-          "description": "Enable anonymous telemetry. Off by default."
+          "description": "Take a region screenshot (macOS screencapture, Linux scrot/gnome-screenshot, Windows clipboard) when 'Capture Command for Writeup' runs."
         }
       }
-    }
+    },
+    "viewsWelcome": [
+      {
+        "view": "htbCompanion.enumeration",
+        "contents": "No findings yet.\n[Import Scan Output](command:htb.enum.importNmap)\n[Add Finding](command:htb.enum.addFinding)\nRun nmap, gobuster or ffuf in the integrated terminal and the results are imported automatically."
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run package",
@@ -403,5 +673,11 @@
       "eslint --fix",
       "prettier --write"
     ]
-  }
+  },
+  "galleryBanner": {
+    "color": "#0b121f",
+    "theme": "dark"
+  },
+  "pricing": "Free",
+  "qna": "https://github.com/long-910/vscode-htb-companion/issues"
 }

@@ -1,9 +1,10 @@
 export interface HtbMachine {
   id: number;
   name: string;
-  os: 'Linux' | 'Windows' | 'FreeBSD' | 'OpenBSD' | 'Other';
-  difficulty: 'Easy' | 'Medium' | 'Hard' | 'Insane';
-  difficultyText: string;
+  os: string;
+  /** Human-readable difficulty, e.g. "Easy" (normalised from the API's difficultyText). */
+  difficulty: string;
+  difficultyText?: string;
   points: number;
   ip?: string;
   active: boolean;
@@ -25,9 +26,9 @@ export interface HtbProfile {
   id: number;
   name: string;
   team?: { id: number; name: string };
-  rank: string;
-  points: number;
-  ownership: number;
+  rank?: string;
+  points?: number;
+  ownership?: number;
   subscription: 'free' | 'vip' | 'vip+';
 }
 
@@ -35,21 +36,19 @@ export interface HtbActiveMachine {
   id: number;
   name: string;
   ip: string;
-  type: 'release' | 'retired';
-  lab_server: string;
-  expires_at: string;
+  type?: string;
+  lab_server?: string;
+  expires_at?: string | null;
 }
 
 export interface HtbFlagSubmitResult {
   message: string;
   success: boolean;
-  ownType?: 'user' | 'root';
 }
 
 export interface HtbPwnbox {
   hostname: string;
   username: string;
-  password?: string;
   status: 'running' | 'stopped' | 'unknown';
   location?: string;
 }
@@ -57,12 +56,11 @@ export interface HtbPwnbox {
 export interface HtbSherlock {
   id: number;
   name: string;
-  difficulty: 'Very Easy' | 'Easy' | 'Medium' | 'Hard';
+  difficulty: string;
   category: string;
   isSolved: boolean;
   points: number;
+  state?: 'active' | 'retired';
   description?: string;
-  scenario?: string;
-  filesUrl?: string;
   releaseAt?: string;
 }

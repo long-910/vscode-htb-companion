@@ -32,18 +32,20 @@ class SherlockItem extends vscode.TreeItem {
     super(sherlock.name, vscode.TreeItemCollapsibleState.None);
     const icon = DIFFICULTY_ICONS[sherlock.difficulty] ?? '$(circle)';
     const color = DIFFICULTY_COLORS[sherlock.difficulty];
-    this.description = `${sherlock.difficulty} · ${sherlock.points}pts`;
+    this.description = `${sherlock.difficulty}${sherlock.state === 'retired' ? ' · retired' : ''}`;
     this.iconPath = new vscode.ThemeIcon(
       sherlock.isSolved ? 'pass-filled' : icon.replace(/\$\(|\)/g, ''),
       sherlock.isSolved ? new vscode.ThemeColor('charts.green') : color,
     );
-    this.tooltip = new vscode.MarkdownString(
-      [
-        `**${sherlock.name}**`,
-        `Category: ${sherlock.category} | Difficulty: ${sherlock.difficulty}`,
-        sherlock.description ? `\n\n${sherlock.description}` : '',
-      ].join('\n'),
-    );
+    const tip = new vscode.MarkdownString();
+    tip.appendText(sherlock.name);
+    tip.appendMarkdown('\n\n');
+    tip.appendText(`Category: ${sherlock.category} | Difficulty: ${sherlock.difficulty}`);
+    if (sherlock.description) {
+      tip.appendMarkdown('\n\n');
+      tip.appendText(sherlock.description);
+    }
+    this.tooltip = tip;
     this.contextValue = sherlock.isSolved ? 'sherlockSolved' : 'sherlockUnsolved';
     this.command = {
       command: 'htb.sherlocks.open',
@@ -62,8 +64,19 @@ export class SherlocksProvider implements vscode.TreeDataProvider<SherlockTreeIt
   private _sherlocks: HtbSherlock[] = [];
   private _loading = false;
 
+  private _loaded = false;
+
   update(sherlocks: HtbSherlock[]): void {
     this._sherlocks = sherlocks;
+    this._loading = false;
+    this._loaded = true;
+    this._onChange.fire();
+  }
+
+  clear(): void {
+    this._sherlocks = [];
+    this._loading = false;
+    this._loaded = false;
     this._onChange.fire();
   }
 
@@ -85,8 +98,13 @@ export class SherlocksProvider implements vscode.TreeDataProvider<SherlockTreeIt
 
     if (!parent) {
       if (this._sherlocks.length === 0) {
-        const empty = new vscode.TreeItem('Sign in to load Sherlocks');
-        empty.iconPath = new vscode.ThemeIcon('info');
+        const empty = new vscode.TreeItem(
+          this._loaded ? 'No Sherlocks found' : 'Sign in to load Sherlocks',
+        );
+        empty.iconPath = new vscode.ThemeIcon(this._loaded ? 'circle-outline' : 'sign-in');
+        if (!this._loaded) {
+          empty.command = { command: 'htb.signIn', title: 'Sign In' };
+        }
         return [empty as SherlockTreeItem];
       }
       return this.buildCategories();

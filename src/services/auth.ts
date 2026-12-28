@@ -27,12 +27,25 @@ export class AuthService {
     return token !== undefined && token.length > 0;
   }
 
-  async signIn(apiClient: HtbApiClient): Promise<HtbProfile> {
-    await vscode.env.openExternal(vscode.Uri.parse(HTB_SETTINGS_URL));
+  /** Prompts for an App Token and verifies it. Returns undefined if the user cancels. */
+  async signIn(apiClient: HtbApiClient): Promise<HtbProfile | undefined> {
+    const open = 'Open HTB Account Settings';
+    const choice = await vscode.window.showInformationMessage(
+      'HTB Companion signs in with an App Token. Create one under Account Settings → App Tokens on Hack The Box, then paste it in the next step.',
+      { modal: true },
+      open,
+      'I have a token',
+    );
+    if (!choice) {
+      return undefined;
+    }
+    if (choice === open) {
+      await vscode.env.openExternal(vscode.Uri.parse(HTB_SETTINGS_URL));
+    }
 
     const token = await vscode.window.showInputBox({
       title: 'HTB: Sign In',
-      prompt: 'Paste your HTB App Token from the Profile Settings page that just opened',
+      prompt: 'Paste your HTB App Token. It is stored in VS Code Secret Storage.',
       password: true,
       ignoreFocusOut: true,
       placeHolder: 'eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9...',
@@ -40,23 +53,28 @@ export class AuthService {
     });
 
     if (!token) {
-      throw new HtbAuthError('Sign in cancelled.');
+      return undefined;
     }
 
+    const previous = await this.secrets.get(TOKEN_KEY);
     await this.secrets.store(TOKEN_KEY, token.trim());
 
     let profile: HtbProfile;
     try {
       profile = await apiClient.verifyToken();
     } catch (e) {
-      await this.secrets.delete(TOKEN_KEY);
+      if (previous) {
+        await this.secrets.store(TOKEN_KEY, previous);
+      } else {
+        await this.secrets.delete(TOKEN_KEY);
+      }
       const msg = e instanceof Error ? e.message : String(e);
       this.logger.error(`Sign in failed: ${msg}`);
       throw new Error(`Sign in failed: ${msg}`);
     }
 
     this._profile = profile;
-    this.logger.info(`Signed in as ${profile.name} (${profile.rank})`);
+    this.logger.info(`Signed in as ${profile.name} (${profile.subscription})`);
     return profile;
   }
 
@@ -76,9 +94,16 @@ export class AuthService {
       this._profile = profile;
       this.logger.info(`Session restored: ${profile.name}`);
       return profile;
-    } catch {
-      this.logger.warn('Stored token is no longer valid, clearing.');
-      await this.secrets.delete(TOKEN_KEY);
+    } catch (e) {
+      // Only drop the token if HTB rejected it; keep it on network errors.
+      if (e instanceof HtbAuthError) {
+        this.logger.warn('Stored token is no longer valid, clearing.');
+        await this.secrets.delete(TOKEN_KEY);
+      } else {
+        this.logger.warn(
+          `Could not restore session: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
       return null;
     }
   }

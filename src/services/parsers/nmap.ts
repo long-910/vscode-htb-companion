@@ -51,23 +51,38 @@ export function parseNmapText(output: string): EnumFinding[] {
   return findings;
 }
 
+function xmlAttr(tag: string, name: string): string | undefined {
+  const m = new RegExp(`\\b${name}="([^"]*)"`).exec(tag);
+  return m?.[1]
+    ?.replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
 export function parseNmapXml(xml: string): EnumFinding[] {
   const findings: EnumFinding[] = [];
   const ts = new Date().toISOString();
 
-  const portMatches = xml.matchAll(
-    /<port protocol="(\w+)" portid="(\d+)"[^>]*>.*?<state state="(\w+)"[^/]*/gs,
-  );
-  for (const m of portMatches) {
-    const [, proto, port, state] = m;
-    if (state !== 'open') {
+  for (const block of xml.matchAll(/<port\b[^>]*>[\s\S]*?<\/port>/g)) {
+    const portTag = /<port\b[^>]*>/.exec(block[0])?.[0] ?? '';
+    const stateTag = /<state\b[^>]*\/?>/.exec(block[0])?.[0] ?? '';
+    const serviceTag = /<service\b[^>]*\/?>/.exec(block[0])?.[0] ?? '';
+    const proto = xmlAttr(portTag, 'protocol');
+    const port = xmlAttr(portTag, 'portid');
+    const state = xmlAttr(stateTag, 'state');
+    if (!proto || !port || state !== 'open') {
       continue;
     }
-    const serviceMatch = m[0].match(
-      /name="([^"]+)"(?:[^>]*product="([^"]+)")?(?:[^>]*version="([^"]+)")?/,
-    );
-    const service = serviceMatch?.[1] ?? '';
-    const version = [serviceMatch?.[2], serviceMatch?.[3]].filter(Boolean).join(' ');
+    const service = xmlAttr(serviceTag, 'name') ?? '';
+    const version = [
+      xmlAttr(serviceTag, 'product'),
+      xmlAttr(serviceTag, 'version'),
+      xmlAttr(serviceTag, 'extrainfo'),
+    ]
+      .filter(Boolean)
+      .join(' ');
     findings.push({
       type: 'port',
       value: `${port}/${proto}`,
