@@ -8,13 +8,14 @@ const DNS_LINE = /^Found:\s+(\S+)/m;
 const VHOST_LINE = /^Found:\s+(\S+)\s+\(Status:\s*(\d+)\)/m;
 
 function detectMode(output: string): 'dir' | 'dns' | 'vhost' | 'unknown' {
-  if (/\(Status:\s*\d+\)/.test(output) && /^\//.test(output.trim())) {
+  // Banner lines (=====, "Gobuster v3.x") come first, so match per line (m flag)
+  if (/^\/\S*\s+\(Status:\s*\d+\)/m.test(output)) {
     return 'dir';
   }
-  if (/^Found:/.test(output) && /\(Status:/.test(output)) {
+  if (/^Found:\s+\S+\s+\(Status:/m.test(output)) {
     return 'vhost';
   }
-  if (/^Found:/.test(output)) {
+  if (/^Found:/m.test(output)) {
     return 'dns';
   }
   return 'unknown';

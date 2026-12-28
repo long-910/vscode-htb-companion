@@ -40,7 +40,14 @@ export function parseFfufJson(json: string): EnumFinding[] {
     const url = result.url ?? '';
     const fuzz = result.input?.['FUZZ'] ?? result.input?.['fuzz'] ?? '';
 
-    const isVhost = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/i.test(fuzz) && !fuzz.includes('/');
+    // Directory fuzzing puts FUZZ in the URL path; vhost fuzzing (Host header) does not
+    let inPath = false;
+    try {
+      inPath = fuzz !== '' && decodeURIComponent(new URL(url).pathname).includes(fuzz);
+    } catch {
+      inPath = fuzz !== '' && url.includes(`/${fuzz}`);
+    }
+    const isVhost = !inPath && /^[a-z0-9-]+(\.[a-z0-9-]+)*$/i.test(fuzz);
 
     findings.push({
       type: isVhost ? 'subdomain' : 'directory',
