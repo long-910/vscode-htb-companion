@@ -1,110 +1,61 @@
 import * as vscode from 'vscode';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CommandHistoryService } from '../services/commandHistory.js';
+import type { WorkspaceService } from '../services/workspace.js';
+import { substituteTemplate } from '../services/workspace.js';
 import type { EnumerationProvider } from '../views/enumPanel.js';
+import type { CommandLogEntry } from '../types/findings.js';
 import type { Logger } from '../utils/logger.js';
+
+const PLACEHOLDER = /\{\{\s*\w+\s*\}\}/;
 
 export function registerWriteupCommands(
   context: vscode.ExtensionContext,
   commandHistory: CommandHistoryService,
   enumProvider: EnumerationProvider,
+  workspaceService: WorkspaceService,
   logger: Logger,
 ): void {
+  const deps = { commandHistory, enumProvider, workspaceService, logger };
   context.subscriptions.push(
-    vscode.commands.registerCommand(
-      'htb.writeup.draft',
-      () => void draftWriteup(commandHistory, enumProvider, logger),
-    ),
-    vscode.commands.registerCommand(
-      'htb.writeup.exportMarkdown',
-      () => void exportMarkdown(commandHistory, enumProvider, logger),
-    ),
+    vscode.commands.registerCommand('htb.writeup.draft', () => draftWriteup(deps)),
+    vscode.commands.registerCommand('htb.writeup.exportMarkdown', () => exportMarkdown(deps)),
   );
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function resolveBoxDir(commandHistory: CommandHistoryService): string | undefined {
-  if (commandHistory.currentBoxDir) {
-    return commandHistory.currentBoxDir;
-  }
-  // Fall back to the first workspace folder that looks like a box workspace.
-  for (const folder of vscode.workspace.workspaceFolders ?? []) {
-    return folder.uri.fsPath;
-  }
-  return undefined;
+interface Deps {
+  commandHistory: CommandHistoryService;
+  enumProvider: EnumerationProvider;
+  workspaceService: WorkspaceService;
+  logger: Logger;
 }
 
-function formatCommands(entries: ReturnType<CommandHistoryService['entries']['slice']>): string {
+async function resolveBoxDir(deps: Deps): Promise<string | undefined> {
+  const dir = deps.commandHistory.currentBoxDir ?? (await deps.workspaceService.detectOpenBoxDir());
+  if (!dir) {
+    void vscode.window.showWarningMessage(
+      'Open a box workspace first (right-click a machine → Open Box Workspace).',
+    );
+  }
+  return dir;
+}
+
+export function formatCommands(entries: ReadonlyArray<CommandLogEntry>): string {
   if (entries.length === 0) {
     return '_No commands captured for this section._';
   }
   return entries
-    .map((e) => {
-      const block = `\`\`\`bash\n$ ${e.command}${e.output ? '\n' + e.output.trim() : ''}\n\`\`\``;
-      return block;
-    })
+    .map((e) => `\`\`\`bash\n$ ${e.command}${e.output ? '\n' + e.output.trim() : ''}\n\`\`\``)
     .join('\n\n');
 }
 
-async function buildPopulatedWriteup(
+export async function buildWriteupVars(
   boxDir: string,
-  commandHistory: CommandHistoryService,
-  enumProvider: EnumerationProvider,
-): Promise<string> {
-  // Load template (current writeup.md; use a fresh template as fallback)
-  let template: string;
-  try {
-    template = await readFile(join(boxDir, 'writeup.md'), 'utf-8');
-  } catch {
-    template = [
-      '# {{ BOX_NAME }} — HTB Writeup',
-      '',
-      '**OS**: {{ OS }} | **Difficulty**: {{ DIFFICULTY }} | **Owned**: {{ OWN_DATE }}',
-      '',
-      '## TL;DR',
-      '',
-      '{{ AI_SUMMARY }}',
-      '',
-      '## Recon',
-      '',
-      '{{ COMMAND_LOG_RECON }}',
-      '',
-      '## Enumeration',
-      '',
-      '{{ COMMAND_LOG_ENUM }}',
-      '',
-      '## Foothold',
-      '',
-      '{{ COMMAND_LOG_FOOTHOLD }}',
-      '',
-      '## Privilege Escalation',
-      '',
-      '{{ COMMAND_LOG_PRIVESC }}',
-      '',
-      '## Loot',
-      '',
-      '{{ COMMAND_LOG_LOOT }}',
-      '',
-      '## Lessons Learned',
-      '',
-      '{{ USER_NOTES }}',
-    ].join('\n');
-  }
+  deps: Deps,
+): Promise<{ vars: Record<string, string>; retired: boolean | undefined; name: string }> {
+  const meta = await deps.workspaceService.readBoxMeta(boxDir);
 
-  // Box metadata
-  let meta: Record<string, string> = {};
-  try {
-    meta = JSON.parse(await readFile(join(boxDir, '.htb', 'box.json'), 'utf-8')) as Record<
-      string,
-      string
-    >;
-  } catch {
-    /* no metadata yet */
-  }
-
-  // Notes
   let notes = '';
   try {
     notes = (await readFile(join(boxDir, 'notes.md'), 'utf-8')).trim();
@@ -112,97 +63,123 @@ async function buildPopulatedWriteup(
     /* no notes */
   }
 
-  // Command sections
-  const entries = [...commandHistory.entries];
-  const bySection = (tag: string) => entries.filter((e) => (e.section ?? 'other') === tag);
+  const entries = [...deps.commandHistory.entries];
+  const known = new Set(['recon', 'enumeration', 'foothold', 'privesc', 'loot']);
+  const bySection = (tag: string) =>
+    entries.filter((e) =>
+      tag === 'other' ? !known.has(e.section ?? 'other') : (e.section ?? 'other') === tag,
+    );
 
-  // Findings summary from enumeration panel
-  const findings = [...enumProvider.findings];
-  const ports = findings.filter((f) => f.type === 'port');
-  const portBlock =
+  const ports = deps.enumProvider.findings.filter((f) => f.type === 'port');
+  const portTable =
     ports.length > 0
-      ? '```\n' + ports.map((p) => p.value).join('\n') + '\n```'
+      ? [
+          '| Port | Service | Version |',
+          '|------|---------|---------|',
+          ...ports.map((p) => {
+            const svc = String(p.metadata?.['service'] ?? '');
+            const ver = String(p.metadata?.['version'] ?? '');
+            const cell = (s: string) => s.replace(/\|/g, '\\|');
+            return `| ${cell(p.value)} | ${cell(svc)} | ${cell(ver)} |`;
+          }),
+        ].join('\n')
       : '_No port findings imported._';
 
-  const now = new Date().toISOString().split('T')[0] ?? '';
-
-  const substitutions: Record<string, string> = {
-    BOX_NAME: meta['name'] ?? 'Unknown',
-    OS: meta['os'] ?? 'Unknown',
-    DIFFICULTY: meta['difficulty'] ?? 'Unknown',
-    TARGET_IP: meta['ip'] ?? 'Unknown',
-    OWN_DATE: now,
-    AI_SUMMARY: '_[Use HTB AI: Suggest Next Step for hints, or write your own summary.]_',
-    NMAP_OUTPUT_FORMATTED: portBlock,
+  const vars: Record<string, string> = {
+    BOX_NAME: meta.name ?? 'Unknown',
+    OS: meta.os ?? 'Unknown',
+    DIFFICULTY: meta.difficulty ?? 'Unknown',
+    TARGET_IP: meta.ip ?? 'Unknown',
+    SPAWN_TIME: meta.spawnedAt ?? '',
+    OWN_DATE: new Date().toISOString().split('T')[0] ?? '',
+    AI_SUMMARY: '_Summarise the attack path in two or three sentences._',
+    NMAP_OUTPUT_FORMATTED: portTable,
+    NMAP_COMMAND: formatCommands(bySection('recon')),
     COMMAND_LOG_RECON: formatCommands(bySection('recon')),
     COMMAND_LOG_ENUM: formatCommands(bySection('enumeration')),
     COMMAND_LOG_FOOTHOLD: formatCommands(bySection('foothold')),
     COMMAND_LOG_PRIVESC: formatCommands(bySection('privesc')),
     COMMAND_LOG_LOOT: formatCommands(bySection('loot')),
+    COMMAND_LOG_OTHER: formatCommands(bySection('other')),
     USER_NOTES: notes || '_No notes captured yet._',
+    USER_FLAG: '',
+    ROOT_FLAG: '',
   };
-
-  // Also replace legacy single-block placeholder if present
-  substitutions['NMAP_COMMAND'] = formatCommands(bySection('recon'));
-
-  let populated = template;
-  for (const [key, value] of Object.entries(substitutions)) {
-    populated = populated.replaceAll(`{{ ${key} }}`, value);
-  }
-  return populated;
+  return { vars, retired: meta.retired, name: meta.name ?? 'writeup' };
 }
 
-// ── Commands ──────────────────────────────────────────────────────────────────
-
-async function draftWriteup(
-  commandHistory: CommandHistoryService,
-  enumProvider: EnumerationProvider,
-  logger: Logger,
-): Promise<void> {
-  const boxDir = resolveBoxDir(commandHistory);
-  if (!boxDir) {
-    void vscode.window.showWarningMessage('No active box workspace. Open a box workspace first.');
-    return;
+async function exists(p: string): Promise<boolean> {
+  try {
+    await access(p);
+    return true;
+  } catch {
+    return false;
   }
-
-  await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: 'HTB: Drafting writeup…' },
-    async () => {
-      const populated = await buildPopulatedWriteup(boxDir, commandHistory, enumProvider);
-      const outPath = join(boxDir, 'writeup.md');
-      await writeFile(outPath, populated, 'utf-8');
-      logger.info(`Writeup drafted: ${outPath}`);
-
-      const doc = await vscode.workspace.openTextDocument(outPath);
-      await vscode.window.showTextDocument(doc, { preview: false });
-    },
-  );
-
-  void vscode.window.showInformationMessage('Writeup drafted! Review and complete writeup.md.');
 }
 
-async function exportMarkdown(
-  commandHistory: CommandHistoryService,
-  enumProvider: EnumerationProvider,
-  logger: Logger,
-): Promise<void> {
-  const boxDir = resolveBoxDir(commandHistory);
+async function draftWriteup(deps: Deps): Promise<void> {
+  const boxDir = await resolveBoxDir(deps);
   if (!boxDir) {
-    void vscode.window.showWarningMessage('No active box workspace. Open a box workspace first.');
     return;
   }
+  const { vars } = await buildWriteupVars(boxDir, deps);
+  const target = join(boxDir, 'writeup.md');
+  const fresh = substituteTemplate(await deps.workspaceService.loadTemplate('writeup.md'), vars);
 
-  const populated = await buildPopulatedWriteup(boxDir, commandHistory, enumProvider);
+  let outPath = target;
+  let content = fresh;
+  if (await exists(target)) {
+    const current = await readFile(target, 'utf-8');
+    if (PLACEHOLDER.test(current)) {
+      // Fill the remaining placeholders in place; everything you wrote stays.
+      content = substituteTemplate(current, vars);
+    } else {
+      const choice = await vscode.window.showWarningMessage(
+        'writeup.md has no placeholders left to fill. Write a fresh draft?',
+        { modal: true },
+        'Save as writeup-draft.md',
+        'Overwrite writeup.md',
+      );
+      if (!choice) {
+        return;
+      }
+      if (choice.startsWith('Save as')) {
+        outPath = join(boxDir, 'writeup-draft.md');
+      }
+    }
+  }
 
-  const defaultName =
-    (
-      JSON.parse(
-        await readFile(join(boxDir, '.htb', 'box.json'), 'utf-8').catch(() => '{}'),
-      ) as Record<string, string>
-    )['name'] ?? 'writeup';
+  await writeFile(outPath, content, 'utf-8');
+  deps.logger.info(`Writeup drafted: ${outPath}`);
+  const doc = await vscode.workspace.openTextDocument(outPath);
+  await vscode.window.showTextDocument(doc, { preview: false });
+}
+
+async function exportMarkdown(deps: Deps): Promise<void> {
+  const boxDir = await resolveBoxDir(deps);
+  if (!boxDir) {
+    return;
+  }
+  const { vars, retired, name } = await buildWriteupVars(boxDir, deps);
+
+  if (retired !== true) {
+    const ok = await vscode.window.showWarningMessage(
+      `${name} is not marked as retired. Hack The Box does not allow publishing writeups for active machines — keep this export private until the machine retires.`,
+      { modal: true },
+      'Export for Private Use',
+    );
+    if (!ok) {
+      return;
+    }
+  }
+
+  const source = (await exists(join(boxDir, 'writeup.md')))
+    ? await readFile(join(boxDir, 'writeup.md'), 'utf-8')
+    : await deps.workspaceService.loadTemplate('writeup.md');
+  const populated = substituteTemplate(source, vars);
 
   const uri = await vscode.window.showSaveDialog({
-    defaultUri: vscode.Uri.file(join(boxDir, `${defaultName}-writeup.md`)),
+    defaultUri: vscode.Uri.file(join(boxDir, `${name}-writeup.md`)),
     filters: { Markdown: ['md'] },
     title: 'Export Writeup',
   });
@@ -211,10 +188,7 @@ async function exportMarkdown(
   }
 
   await writeFile(uri.fsPath, populated, 'utf-8');
-  logger.info(`Writeup exported: ${uri.fsPath}`);
-
+  deps.logger.info(`Writeup exported: ${uri.fsPath}`);
   const doc = await vscode.workspace.openTextDocument(uri);
   await vscode.window.showTextDocument(doc, { preview: false });
-
-  void vscode.window.showInformationMessage(`Writeup exported to ${uri.fsPath}`);
 }

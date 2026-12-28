@@ -9,6 +9,10 @@
 
 **Hack The Box 的 VS Code 集成扩展** — 无需离开编辑器，即可管理靶机、追踪发现、获取 AI 提示并导出 Writeup。
 
+> HTB Companion 是非官方的社区扩展，与 Hack The Box 没有隶属、认可或赞助关系。"Hack The Box" 和 "HTB" 是其各自所有者的商标。
+
+> Hack The Box 只允许公开**已退役**内容的解法（[Writeup 指南](https://help.hackthebox.com/en/articles/5188925-streaming-writeups-walkthrough-guidelines)）。
+
 ---
 
 ## 设计理念
@@ -37,9 +41,9 @@ HTB Companion 是一款**辅助工具，而非攻击工具**。
 | **VPN** | 在 VS Code 内启动并监控 OpenVPN；自动检测可执行文件和提权方式 |
 | **工作区自动生成** | 一条命令创建包含预填 `notes.md`、扫描目录、VS Code 任务和 `HTB_TARGET` 环境变量的靶机目录 |
 | **枚举面板** | 导入 nmap / gobuster / ffuf 输出 → 自动解析并按类别（端口、目录、子域名、用户、CVE、笔记）分组显示 |
-| **枚举可视化器** | 以 Webview 面板显示所有发现事项，自动生成 Mermaid 图语法并展示 MITRE ATT&CK 战术映射 |
-| **命令历史** | 为终端命令打上分段标签（recon / foothold / privesc / loot）并记录，持久化到 `.htb/commands.jsonl`；支持自动截图 |
-| **AI 助手** | 建议下一步操作、分析输出、回答上下文问题 — 基于 VS Code Language Model API（GitHub Copilot 或 Claude 扩展）；可配置提示级别 |
+| **Enumeration Map** | 以 Webview 面板显示所有发现事项，自动生成 Mermaid 图语法并展示 MITRE ATT&CK 战术映射 |
+| **命令历史** | 为终端命令打上分段标签（recon / foothold / privesc / loot）并记录，持久化到 `.htb/commands.jsonl`；nmap、gobuster、ffuf 会从终端自动记录；截图可选 |
+| **AI 助手** | 建议下一步操作、分析输出、回答上下文问题 — 使用 VS Code Language Model API 提供的聊天模型（如 GitHub Copilot Chat）；可配置提示级别 |
 | **Writeup 导出** | 从捕获的命令、发现事项、靶机元数据和笔记自动生成 `writeup.md`；可保存至任意路径 |
 | **Sherlocks（DFIR）** | 按类别浏览 HTB Sherlocks 挑战，显示难度图标和解题状态 |
 | **Pwnbox SSH** | 从 HTB API 获取 Pwnbox SSH 信息并自动配置 `~/.ssh/config`，一键 Remote-SSH 连接 |
@@ -56,7 +60,7 @@ HTB Companion 是一款**辅助工具，而非攻击工具**。
 | **HTB App Token** | 在 [app.hackthebox.com/account-settings](https://app.hackthebox.com/account-settings) → *App Tokens* 中生成 |
 | **OpenVPN** | VPN 功能所需。通过系统包管理器或 [openvpn.net](https://openvpn.net/community-downloads/) 安装。**不支持** OpenVPN Connect（GUI 版）|
 | **.ovpn 文件** | 从 HTB → *Labs* → *Access* 下载 |
-| **AI 扩展** *(可选)* | AI 提示功能需要 [GitHub Copilot](https://marketplace.visualstudio.com/items?itemName=GitHub.copilot) 或 [Claude for VS Code](https://marketplace.visualstudio.com/items?itemName=Anthropic.claude-code) |
+| **AI 扩展** *(可选)* | AI 提示功能需要通过 VS Code Language Model API 提供聊天模型的扩展（例如 [GitHub Copilot Chat](https://marketplace.visualstudio.com/items?itemName=GitHub.copilot-chat)） |
 
 ---
 
@@ -82,7 +86,7 @@ code --install-extension long-kudo.vscode-htb-companion
 1. 从 HTB 的 **Labs** → **Access** 下载 `.ovpn` 文件。
 2. 将文件放置在 `~/htb/vpn/`（默认）或任意目录。如使用其他目录，请在 VS Code 设置中修改 `htb.vpn.configDirectory`。
 3. 从命令面板运行 **HTB: Connect VPN**，选择 `.ovpn` 文件。
-4. 状态栏显示 `VPN ✓` 即表示隧道已建立。若连接失败，请参阅 [VPN 使用说明](#vpn-使用说明)。
+4. 按提示授权（Windows 为 UAC，macOS 为管理员对话框，Linux 为 polkit；没有 polkit 时在 “HTB VPN” 终端中输入 sudo 密码）。状态栏显示 `VPN: <服务器>` 即表示隧道已建立。若连接失败，请参阅 [VPN 使用说明](#vpn-使用说明)。
 
 > **提示：** 将 `htb.vpn.defaultConfig` 设置为 `.ovpn` 文件路径，可跳过每次的文件选择提示。
 
@@ -110,7 +114,7 @@ code --install-extension long-kudo.vscode-htb-companion
 │   ├── nmap/
 │   ├── web/
 │   └── smb/
-├── screenshots/          ← 命令捕获时的自动截图
+├── screenshots/          ← 捕获命令时的截图（full 模板）
 └── loot/
     └── credentials.md
 ```
@@ -121,7 +125,7 @@ code --install-extension long-kudo.vscode-htb-companion
 |---|---|
 | `minimal` | 仅 `notes.md` |
 | `standard` *（默认）* | notes + `scans/` + `loot/` + VS Code 任务 |
-| `full` | standard + `exploits/` + `web/` + `screenshots/` |
+| `full` | standard + `exploits/` + `screenshots/` |
 
 ---
 
@@ -136,7 +140,7 @@ code --install-extension long-kudo.vscode-htb-companion
     ↓
 捕获命令（Ctrl+Alt+C） → 记录到命令历史 → 自动保存截图
     ↓
-打开枚举可视化器 → MITRE ATT&CK 映射 → 复制 Mermaid 图
+打开 Enumeration Map → MITRE ATT&CK 映射 → 复制 Mermaid 图
     ↓
 AI：建议下一步（Ctrl+Alt+N） → 分析输出 → 循环迭代
     ↓
@@ -164,11 +168,11 @@ AI：建议下一步（Ctrl+Alt+N） → 分析输出 → 循环迭代
 | gobuster | `dir`、`dns`、`vhost` 文本输出 |
 | ffuf | JSON（`-of json`）和纯文本 |
 
-### 枚举可视化器
+### Enumeration Map
 
-导入发现事项后，打开可视化器一览全貌：
+运行 **HTB: Show Enumeration Map** 打开 Webview 面板：
 
-1. 从命令面板运行 **HTB: Show Enumeration Visualizer**。
+1. 从命令面板运行 **HTB: Show Enumeration Map**。
 2. Webview 面板显示：
    - **端口与服务**表格（协议、服务名称、版本）
    - 目录、子域名、用户、CVE、笔记分组显示
@@ -184,12 +188,12 @@ AI：建议下一步（Ctrl+Alt+N） → 分析输出 → 循环迭代
 3. 在提示中输入：
    - **命令**（若自动检测到上一条命令则确认后按 Enter）
    - **分段标签**：从 `recon`、`enumeration`、`foothold`、`privesc`、`loot` 中选择
-4. 在 macOS 和 Linux 上，会弹出交互式截图提示 — 拖拽选择要捕获的区域。截图保存到靶机工作区的 `screenshots/` 目录。可通过 `htb.writeup.captureScreenshots: false` 禁用。
+4. 将 `htb.writeup.captureScreenshots` 设为 `true` 时，还会截取选定区域并保存到靶机工作区的 `screenshots/`（默认关闭）。
 5. 条目追加到 `.htb/commands.jsonl`，在草拟 Writeup 时自动使用。
 
 ### AI 助手
 
-安装 GitHub Copilot 或 Claude 扩展后：
+当 VS Code Language Model API 提供聊天模型时（如 GitHub Copilot Chat）：首次使用时 VS Code 会请求授权，回答以 Markdown 文档打开。
 
 1. 从命令面板运行 AI 命令，或使用以下快捷键：
 
@@ -226,8 +230,8 @@ AI：建议下一步（Ctrl+Alt+N） → 分析输出 → 循环迭代
 ### 提交 Flag
 
 1. 按 `Ctrl+Alt+F`（或运行 **HTB: Submit Flag**）。
-2. 输入 Flag 字符串（User 或 Root）。
-3. 在提示中评定难度。
+2. 粘贴 `user.txt` / `root.txt` 的内容（32 位十六进制）。
+3. 按 1–10 评定难度。
 4. Active Machine 树更新显示已获取的 Flag。
 
 ### Sherlocks（DFIR）
@@ -236,7 +240,7 @@ AI：建议下一步（Ctrl+Alt+N） → 分析输出 → 循环迭代
 
 1. 展开 HTB 侧边栏中的 **Sherlocks** 面板。登录后自动加载。
 2. 挑战按类别分组（Forensics、Malware Analysis、Threat Hunting 等），显示难度图标和解题状态。
-3. 点击挑战（或右键 → **Open Sherlock**）选择操作：
+3. 点击挑战选择操作（也可直接点下载按钮）：
    - **Open in Browser** — 在 hackthebox.com 打开挑战页面
    - **Download Files** — 下载案例取证文件
    - **Copy Name** — 复制挑战名称到剪贴板
@@ -248,9 +252,9 @@ AI：建议下一步（Ctrl+Alt+N） → 分析输出 → 循环迭代
 
 1. 在 HTB 网站启动 Pwnbox 会话。
 2. 从命令面板运行 **HTB: Configure Pwnbox SSH**。
-3. 扩展从 HTB API 获取 Pwnbox 的 IP、用户名和端口，并在 `~/.ssh/config` 中写入 `Host htb-pwnbox` 配置块。
+3. 扩展从 HTB API 获取 Pwnbox 的主机名和用户名，并在 `~/.ssh/config` 中写入带标记的 `Host htb-pwnbox` 配置块（不影响其他条目）。
 4. 通知弹出两个选项：
-   - **Connect via Remote-SSH** — 直接通过 Remote-SSH 扩展连接到 `htb-pwnbox`
+   - **Connect** — 直接通过 Remote-SSH 扩展连接到 `htb-pwnbox`
    - **Copy SSH Command** — 复制 `ssh htb-pwnbox` 到剪贴板
 
 > 直接连接选项需要安装 [Remote - SSH](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-ssh) 扩展。
@@ -287,7 +291,7 @@ AI：建议下一步（Ctrl+Alt+N） → 分析输出 → 循环迭代
 | `HTB: Select VPN Server` | 选择其他 `.ovpn` 文件 |
 | `HTB: Import Scan Output` | 解析 nmap / gobuster / ffuf 文件 → 枚举面板 |
 | `HTB: Add Finding` | 手动向枚举面板添加发现事项 |
-| `HTB: Show Enumeration Visualizer` | 打开包含发现事项地图和 MITRE ATT&CK 表格的 Webview |
+| `HTB: Show Enumeration Map` | 打开包含发现事项地图和 MITRE ATT&CK 表格的 Webview |
 | `HTB: Capture Command for Writeup` | 带分段标签记录命令（支持自动截图） |
 | `HTB AI: Suggest Next Step` | AI 驱动的下一步建议（`Ctrl+Alt+N`） |
 | `HTB AI: Analyze Output` | 将选中文本／剪贴板发送给 AI 分析 |
@@ -317,9 +321,7 @@ AI：建议下一步（Ctrl+Alt+N） → 分析输出 → 循环迭代
 | `htb.ai.contextMode` | `current-box` | 发送给 AI 的上下文量：`minimal`、`current-box`、`full-history` |
 | `htb.ai.confirmBeforeSend` | `false` | 发送给 AI 前显示上下文审查面板 |
 | `htb.enum.autoImportFromTerminal` | `true` | 自动解析终端中检测到的扫描输出 |
-| `htb.writeup.captureScreenshots` | `true` | 捕获命令时自动截图 |
-| `htb.writeup.passwordProtect` | `false` | 加密 Writeup 输出（符合 HTB Retired Machine 政策） |
-| `htb.telemetry` | `false` | 匿名遥测（默认关闭） |
+| `htb.writeup.captureScreenshots` | `false` | 捕获命令时截取选定区域 |
 
 ---
 
@@ -337,7 +339,7 @@ AI：建议下一步（Ctrl+Alt+N） → 分析输出 → 循环迭代
 - HTB App Token 存储在 **VS Code 的 Secret Storage**（操作系统密钥链）中——绝不写入设置文件或明文文件。
 - 密码和 Flag 在所有日志和输出面板中均被脱敏处理。
 - AI 上下文在传输前自动屏蔽 Flag、密码和 SSH 密钥。
-- 遥测**默认关闭**。
+- 不收集任何遥测数据。
 
 详情请参阅 [SECURITY.md](SECURITY.md)。
 

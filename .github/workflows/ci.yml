@@ -15,11 +15,11 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -41,5 +41,13 @@ jobs:
         if: runner.os != 'Linux'
         run: npm test
 
-      - name: Package
-        run: npm run package
+      - name: Package VSIX
+        run: npx vsce package --out htb-companion.vsix
+
+      - name: Upload VSIX
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: htb-companion-vsix
+          path: htb-companion.vsix
+          if-no-files-found: error

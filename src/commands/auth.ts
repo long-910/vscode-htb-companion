@@ -3,12 +3,14 @@ import type { AuthService } from '../services/auth.js';
 import type { HtbApiClient } from '../services/htbApi.js';
 import type { VpnService } from '../services/vpn.js';
 import type { StatusBarManager } from '../views/statusBar.js';
-import type {
-  ProfileProvider,
-  ActiveMachineProvider,
-  MachinesListProvider,
-} from '../views/machinesTree.js';
 import type { Logger } from '../utils/logger.js';
+
+export interface SessionHooks {
+  /** Reload profile, machines and Sherlocks after sign-in / on refresh. */
+  refreshAll: () => Promise<void>;
+  /** Clear every view after sign-out. */
+  clearAll: () => void;
+}
 
 export function registerAuthCommands(
   context: vscode.ExtensionContext,
@@ -16,26 +18,18 @@ export function registerAuthCommands(
   apiClient: HtbApiClient,
   vpn: VpnService,
   statusBar: StatusBarManager,
-  profileProvider: ProfileProvider,
-  activeMachineProvider: ActiveMachineProvider,
-  machinesListProvider: MachinesListProvider,
+  hooks: SessionHooks,
   logger: Logger,
 ): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('htb.signIn', async () => {
       try {
         const profile = await auth.signIn(apiClient);
-        statusBar.showProfile(profile);
-        profileProvider.update(profile);
-        const [activeMachine, machines] = await Promise.all([
-          apiClient.getActiveMachine().catch(() => null),
-          apiClient.listActiveMachines().catch(() => []),
-        ]);
-        activeMachineProvider.update(activeMachine);
-        machinesListProvider.update(machines);
-        if (activeMachine) {
-          statusBar.showActiveMachine(activeMachine);
+        if (!profile) {
+          return; // cancelled
         }
+        void vscode.window.showInformationMessage(`Signed in to Hack The Box as ${profile.name}.`);
+        await hooks.refreshAll();
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         void vscode.window.showErrorMessage(msg);
@@ -45,44 +39,29 @@ export function registerAuthCommands(
 
     vscode.commands.registerCommand('htb.signOut', async () => {
       const confirm = await vscode.window.showWarningMessage(
-        'Sign out of Hack The Box?',
+        'Sign out of Hack The Box? Your App Token will be removed from VS Code.',
         { modal: true },
         'Sign Out',
       );
       if (confirm !== 'Sign Out') {
         return;
       }
-      if (vpn.state === 'connected') {
+      if (vpn.state === 'connected' || vpn.state === 'connecting') {
         await vpn.disconnect();
       }
       await auth.signOut();
-      statusBar.showSignedOut();
-      profileProvider.update(undefined);
-      activeMachineProvider.update(null);
-      machinesListProvider.update([], false);
+      hooks.clearAll();
     }),
 
     vscode.commands.registerCommand('htb.refresh', async () => {
       if (!(await auth.isAuthenticated())) {
+        void vscode.commands.executeCommand('htb.signIn');
         return;
       }
-      try {
-        const [profile, activeMachine, machines] = await Promise.all([
-          apiClient.verifyToken(),
-          apiClient.getActiveMachine().catch(() => null),
-          apiClient.listActiveMachines().catch(() => []),
-        ]);
-        profileProvider.update(profile);
-        activeMachineProvider.update(activeMachine);
-        machinesListProvider.update(machines);
-        if (activeMachine) {
-          statusBar.showActiveMachine(activeMachine);
-        } else {
-          statusBar.hideActiveMachine();
-        }
-      } catch (e) {
-        logger.error(`Refresh failed: ${e instanceof Error ? e.message : String(e)}`);
-      }
+      await vscode.window.withProgress(
+        { location: { viewId: 'htbCompanion.machines' }, title: 'Refreshing…' },
+        () => hooks.refreshAll(),
+      );
     }),
 
     vscode.commands.registerCommand('htb.vpn.connect', () => vpn.selectAndConnect()),
@@ -96,7 +75,7 @@ export function registerAuthCommands(
     } else if (state === 'connecting') {
       statusBar.setVpnConnecting();
     } else {
-      statusBar.setVpnDisconnected();
+      statusBar.setVpnDisconnected(state === 'error');
     }
   });
 }

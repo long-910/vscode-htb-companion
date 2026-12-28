@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { HtbApiClient } from '../services/htbApi.js';
@@ -54,6 +54,12 @@ async function configurePwnboxSsh(apiClient: HtbApiClient, logger: Logger): Prom
   );
 
   if (choice === 'Connect') {
+    if (!vscode.extensions.getExtension('ms-vscode-remote.remote-ssh')) {
+      void vscode.window.showWarningMessage(
+        'Install the "Remote - SSH" extension to connect from VS Code, or run "ssh htb-pwnbox" in a terminal.',
+      );
+      return;
+    }
     await vscode.commands.executeCommand('opensshremotes.openEmptyWindow', {
       hostName: HOST_ALIAS,
     });
@@ -63,15 +69,57 @@ async function configurePwnboxSsh(apiClient: HtbApiClient, logger: Logger): Prom
   }
 }
 
+const BEGIN = '# >>> htb-pwnbox (managed by HTB Companion) >>>';
+const END = '# <<< htb-pwnbox <<<';
+
 function buildSshBlock(hostname: string, username: string): string {
   return [
-    `# HTB Pwnbox — managed by HTB Companion`,
+    BEGIN,
     `Host ${HOST_ALIAS}`,
     `    HostName ${hostname}`,
     `    User ${username}`,
+    // Pwnbox instances are recreated with new host keys; don't pollute known_hosts.
     `    StrictHostKeyChecking no`,
     `    UserKnownHostsFile /dev/null`,
+    END,
   ].join('\n');
+}
+
+/** Replace (or add) the managed block, leaving the rest of ~/.ssh/config untouched. */
+export function mergeSshConfig(existing: string, block: string): string {
+  const lines = existing.split(/\r?\n/);
+  const out: string[] = [];
+  let skipping = false;
+  let legacy = false;
+  for (const line of lines) {
+    if (line === BEGIN) {
+      skipping = true;
+      continue;
+    }
+    if (skipping) {
+      if (line === END) {
+        skipping = false;
+      }
+      continue;
+    }
+    // Blocks written by v0.6.0 and earlier had no end marker.
+    if (line === '# HTB Pwnbox — managed by HTB Companion') {
+      continue;
+    }
+    if (/^Host\s+htb-pwnbox\s*$/.test(line)) {
+      legacy = true;
+      continue;
+    }
+    if (legacy) {
+      if (/^\s+\S/.test(line) || line.trim() === '') {
+        continue;
+      }
+      legacy = false;
+    }
+    out.push(line);
+  }
+  const cleaned = out.join('\n').trimEnd();
+  return (cleaned ? cleaned + '\n\n' : '') + block + '\n';
 }
 
 async function upsertSshConfig(block: string): Promise<void> {
@@ -81,27 +129,9 @@ async function upsertSshConfig(block: string): Promise<void> {
   } catch {
     /* file may not exist */
   }
-
-  // Remove any existing htb-pwnbox block
-  const cleaned = existing
-    .split('\n')
-    .reduce<{ out: string[]; skip: boolean }>(
-      (acc, line) => {
-        if (line.startsWith(`Host ${HOST_ALIAS}`)) {
-          acc.skip = true;
-        } else if (acc.skip && (line.startsWith('Host ') || line.startsWith('#'))) {
-          acc.skip = false;
-        }
-        if (!acc.skip) {
-          acc.out.push(line);
-        }
-        return acc;
-      },
-      { out: [], skip: false },
-    )
-    .out.join('\n')
-    .trimEnd();
-
-  const newContent = (cleaned ? cleaned + '\n\n' : '') + block + '\n';
-  await writeFile(SSH_CONFIG_PATH, newContent, { encoding: 'utf-8', mode: 0o600 });
+  await mkdir(join(homedir(), '.ssh'), { recursive: true, mode: 0o700 });
+  await writeFile(SSH_CONFIG_PATH, mergeSshConfig(existing, block), {
+    encoding: 'utf-8',
+    mode: 0o600,
+  });
 }

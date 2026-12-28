@@ -89,14 +89,13 @@ export class AiService {
       return undefined;
     }
 
-    const selector: vscode.LanguageModelChatSelector =
-      provider === 'claude'
-        ? { vendor: 'anthropic' }
-        : provider === 'copilot'
-          ? { vendor: 'copilot' }
-          : {};
-
-    const models = await vscode.lm.selectChatModels(selector);
+    const models = await vscode.lm.selectChatModels(
+      provider === 'copilot' ? { vendor: 'copilot' } : {},
+    );
+    if (provider === 'claude') {
+      // Claude models can come from any provider (e.g. Copilot or a BYOK extension).
+      return models.find((m) => /claude/i.test(`${m.id} ${m.family} ${m.name}`));
+    }
     return models[0];
   }
 
@@ -104,11 +103,21 @@ export class AiService {
     userPrompt: string,
     ctx: BoxContext,
     extensionContext: vscode.ExtensionContext,
+    token?: vscode.CancellationToken,
   ): Promise<string | null> {
+    const provider = getAiProvider();
+    if (provider === 'off') {
+      void vscode.window.showInformationMessage(
+        'AI hints are turned off (htb.ai.provider = "off").',
+      );
+      return null;
+    }
     const model = await this.selectModel();
     if (!model) {
       void vscode.window.showErrorMessage(
-        'No AI model available. Install GitHub Copilot or the Claude VS Code extension.',
+        provider === 'claude'
+          ? 'No Claude model is available through the VS Code Language Model API. Pick "auto" in htb.ai.provider or enable a Claude model in GitHub Copilot Chat.'
+          : 'No AI model is available. Install GitHub Copilot Chat (or another extension that provides chat models) and sign in.',
       );
       return null;
     }
@@ -135,14 +144,31 @@ export class AiService {
 
     const messages = [vscode.LanguageModelChatMessage.User(fullMessage)];
     const cts = new vscode.CancellationTokenSource();
+    const sub = token?.onCancellationRequested(() => cts.cancel());
     try {
-      const response = await model.sendRequest(messages, {}, cts.token);
+      const response = await model.sendRequest(
+        messages,
+        { justification: 'HTB Companion sends your box context to give you a hint.' },
+        cts.token,
+      );
       let text = '';
       for await (const chunk of response.text) {
         text += chunk;
       }
-      return text;
+      return cts.token.isCancellationRequested ? null : text;
+    } catch (e) {
+      if (
+        e instanceof vscode.LanguageModelError &&
+        e.code === vscode.LanguageModelError.NoPermissions().code
+      ) {
+        void vscode.window.showWarningMessage(
+          'HTB Companion was not allowed to use the language model. You can grant access when VS Code asks again.',
+        );
+        return null;
+      }
+      throw e;
     } finally {
+      sub?.dispose();
       cts.dispose();
     }
   }
@@ -162,7 +188,7 @@ export async function showConfirmSendPanel(
       { enableScripts: true },
     );
 
-    panel.webview.html = buildConfirmHtml(payload);
+    panel.webview.html = buildConfirmHtml(payload, createNonce());
     panel.webview.onDidReceiveMessage(
       (msg: { command: string }) => {
         panel.dispose();
@@ -175,13 +201,27 @@ export async function showConfirmSendPanel(
   });
 }
 
-function buildConfirmHtml(payload: string): string {
-  const escaped = payload.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function createNonce(): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let out = '';
+  for (let i = 0; i < 32; i++) {
+    out += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return out;
+}
+
+function buildConfirmHtml(payload: string, nonce: string): string {
+  const escaped = payload
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
   <meta name="viewport" content="width=device-width,initial-scale=1.0">
   <style>
     body{font-family:var(--vscode-font-family);font-size:var(--vscode-font-size);color:var(--vscode-foreground);background:var(--vscode-editor-background);padding:16px}
@@ -199,13 +239,13 @@ function buildConfirmHtml(payload: string): string {
   <p>Sensitive values (flags, passwords, SSH keys) have been masked.</p>
   <pre>${escaped}</pre>
   <div class="actions">
-    <button class="send" onclick="send()">Send to AI</button>
-    <button class="cancel" onclick="cancel()">Cancel</button>
+    <button class="send" id="send">Send to AI</button>
+    <button class="cancel" id="cancel">Cancel</button>
   </div>
-  <script>
+  <script nonce="${nonce}">
     const vscode=acquireVsCodeApi();
-    function send(){vscode.postMessage({command:'send'});}
-    function cancel(){vscode.postMessage({command:'cancel'});}
+    document.getElementById('send').addEventListener('click',()=>vscode.postMessage({command:'send'}));
+    document.getElementById('cancel').addEventListener('click',()=>vscode.postMessage({command:'cancel'}));
   </script>
 </body>
 </html>`;

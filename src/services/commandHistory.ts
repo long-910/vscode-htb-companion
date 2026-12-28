@@ -16,7 +16,14 @@ export class CommandHistoryService {
   private _entries: CommandLogEntry[] = [];
   private _jsonlPath: string | undefined;
 
+  private _lastTerminalCommand: string | undefined;
+
   constructor(private readonly logger: Logger) {}
+
+  /** Remember the most recent terminal command so "Capture Command" can prefill it. */
+  noteTerminalCommand(command: string): void {
+    this._lastTerminalCommand = command;
+  }
 
   /** Set the path to the .htb/commands.jsonl file for the active workspace. */
   setWorkspace(boxDir: string): void {
@@ -88,7 +95,7 @@ export class CommandHistoryService {
 
   private async maybeScreenshot(boxDir: string, section: string): Promise<string | undefined> {
     const cfg = vscode.workspace.getConfiguration('htb');
-    if (!cfg.get<boolean>('writeup.captureScreenshots', true)) {
+    if (!cfg.get<boolean>('writeup.captureScreenshots', false)) {
       return undefined;
     }
 
@@ -129,13 +136,9 @@ export class CommandHistoryService {
   registerCaptureCommand(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
       vscode.commands.registerCommand('htb.terminal.captureCommand', async () => {
-        const terminal = vscode.window.activeTerminal;
-        if (!terminal) {
-          void vscode.window.showWarningMessage('No active terminal.');
-          return;
-        }
-
+        // Prefilled with the last terminal command when shell integration is available.
         const command = await vscode.window.showInputBox({
+          value: this._lastTerminalCommand,
           title: 'Capture Command for Writeup',
           prompt: 'Enter the command you just ran (or paste it)',
           ignoreFocusOut: true,

@@ -129,13 +129,13 @@ async function runAiQuery(
     {
       location: vscode.ProgressLocation.Notification,
       title: 'HTB AI: thinking…',
-      cancellable: false,
+      cancellable: true,
     },
-    async () => {
+    async (_progress, token) => {
       try {
-        const result = await aiService.ask(prompt, ctx, context);
+        const result = await aiService.ask(prompt, ctx, context, token);
         if (result !== null) {
-          showAiResultPanel(context, result);
+          await showAiResult(result);
           logger.info('AI response received');
         }
       } catch (e) {
@@ -147,40 +147,18 @@ async function runAiQuery(
   );
 }
 
-function showAiResultPanel(context: vscode.ExtensionContext, result: string): void {
-  const panel = vscode.window.createWebviewPanel(
-    'htb.ai.result',
-    'HTB AI Hint',
-    vscode.ViewColumn.Beside,
-    { enableScripts: false },
-  );
-  panel.webview.html = buildResultHtml(result);
-  context.subscriptions.push(panel);
-}
-
-function buildResultHtml(result: string): string {
-  const escaped = result
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\n/g, '<br>');
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1.0">
-  <style>
-    body{font-family:var(--vscode-font-family);font-size:var(--vscode-font-size);color:var(--vscode-foreground);background:var(--vscode-editor-background);padding:16px;line-height:1.6}
-    h2{margin-top:0}
-    .result{background:var(--vscode-textBlockQuote-background);border-left:4px solid var(--vscode-textLink-foreground);padding:12px 16px;border-radius:0 4px 4px 0}
-  </style>
-</head>
-<body>
-  <h2>HTB AI Hint</h2>
-  <div class="result">${escaped}</div>
-</body>
-</html>`;
+async function showAiResult(result: string): Promise<void> {
+  // Shown as an untitled Markdown document: renders code blocks, is easy to
+  // copy into notes, and is never saved unless you choose to.
+  const level = vscode.workspace.getConfiguration('htb.ai').get<string>('hintLevel', 'nudge');
+  const doc = await vscode.workspace.openTextDocument({
+    language: 'markdown',
+    content: `# HTB AI Hint (${level})\n\n${result.trim()}\n`,
+  });
+  await vscode.window.showTextDocument(doc, {
+    viewColumn: vscode.ViewColumn.Beside,
+    preview: true,
+  });
 }
 
 export { buildContextPayload };

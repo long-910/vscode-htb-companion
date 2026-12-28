@@ -1,18 +1,30 @@
 import * as vscode from 'vscode';
 import type { HtbMachine, HtbProfile, HtbActiveMachine } from '../types/htb.js';
 
+function escapeMd(s: string): string {
+  return s.replace(/[\\`*_{}[\]()#+\-.!|<>]/g, '\\$&');
+}
+
 // ─── Tree Items ────────────────────────────────────────────────────────────────
 
 class ProfileItem extends vscode.TreeItem {
   constructor(public readonly profile: HtbProfile) {
     super(profile.name, vscode.TreeItemCollapsibleState.None);
-    this.description = profile.rank;
+    this.description = profile.rank ?? profile.subscription.toUpperCase();
     this.iconPath = new vscode.ThemeIcon('account');
-    this.tooltip = new vscode.MarkdownString(
-      `**${profile.name}** — ${profile.rank}\n\n` +
-        `Ownership: ${profile.ownership}% | Points: ${profile.points}\n\n` +
-        `Subscription: ${profile.subscription}`,
-    );
+    const md = new vscode.MarkdownString();
+    md.appendMarkdown(`**${escapeMd(profile.name)}**`);
+    if (profile.rank) {
+      md.appendMarkdown(` — ${escapeMd(profile.rank)}`);
+    }
+    md.appendMarkdown('\n\n');
+    if (profile.ownership !== undefined || profile.points !== undefined) {
+      md.appendMarkdown(
+        `Ownership: ${profile.ownership ?? '?'}% | Points: ${profile.points ?? '?'}\n\n`,
+      );
+    }
+    md.appendMarkdown(`Subscription: ${profile.subscription}`);
+    this.tooltip = md;
     this.contextValue = 'htbProfile';
   }
 }
@@ -24,9 +36,9 @@ class ActiveMachineItem extends vscode.TreeItem {
     public readonly rootOwned: boolean,
   ) {
     super(machine.name, vscode.TreeItemCollapsibleState.Expanded);
-    this.description = machine.ip;
+    this.description = machine.ip || 'IP pending…';
     this.iconPath = new vscode.ThemeIcon('target');
-    this.tooltip = `${machine.name} — ${machine.ip}`;
+    this.tooltip = `${machine.name} — ${machine.ip || 'IP pending'}`;
     this.contextValue = 'htbActiveMachine';
   }
 }
@@ -63,25 +75,38 @@ class ExpiryItem extends vscode.TreeItem {
 }
 
 class PlaceholderItem extends vscode.TreeItem {
-  constructor(label: string, iconId = 'info') {
+  constructor(label: string, iconId = 'info', command?: string) {
     super(label, vscode.TreeItemCollapsibleState.None);
     this.iconPath = new vscode.ThemeIcon(iconId);
     this.contextValue = 'placeholder';
+    if (command) {
+      this.command = { command, title: label };
+    }
   }
 }
+
+const signInItem = (what: string) =>
+  new PlaceholderItem(`Sign in to view ${what}`, 'sign-in', 'htb.signIn');
 
 class MachineListItem extends vscode.TreeItem {
   constructor(public readonly machine: HtbMachine) {
     super(machine.name, vscode.TreeItemCollapsibleState.None);
     const osIcon = machine.os === 'Windows' ? 'vm' : 'terminal-linux';
-    this.description = `${machine.difficulty} · ${machine.os}`;
+    const owned =
+      machine.authUserInUserOwns && machine.authUserInRootOwns
+        ? ' · ✓✓'
+        : machine.authUserInUserOwns || machine.authUserInRootOwns
+          ? ' · ✓'
+          : '';
+    this.description = `${machine.difficulty} · ${machine.os}${owned}`;
     this.iconPath = new vscode.ThemeIcon(osIcon);
     this.tooltip = new vscode.MarkdownString(
-      `**${machine.name}** (${machine.os}, ${machine.difficulty})\n\n` +
+      `**${escapeMd(machine.name)}** (${escapeMd(machine.os)}, ${escapeMd(machine.difficulty)})\n\n` +
         `User: ${machine.authUserInUserOwns ? '✓' : '✗'} | Root: ${machine.authUserInRootOwns ? '✓' : '✗'}\n\n` +
-        `Points: ${machine.points} | Rating: ${machine.star}★`,
+        `Points: ${machine.points} | Rating: ${machine.star}★\n\n` +
+        '_Right-click to spawn, open the workspace or open it on HTB._',
     );
-    this.contextValue = 'htbMachine';
+    this.contextValue = machine.retired ? 'htbMachine.retired' : 'htbMachine';
   }
 }
 
@@ -111,6 +136,8 @@ class RecentBoxItem extends vscode.TreeItem {
     super(boxName, vscode.TreeItemCollapsibleState.None);
     this.iconPath = new vscode.ThemeIcon('folder');
     this.contextValue = 'recentBox';
+    this.tooltip = `Open the ${boxName} workspace`;
+    this.command = { command: 'htb.openRecentBox', title: 'Open Workspace', arguments: [boxName] };
   }
 }
 
@@ -132,7 +159,7 @@ export class ProfileProvider implements vscode.TreeDataProvider<ProfileItem | Pl
 
   getChildren(): Array<ProfileItem | PlaceholderItem> {
     if (!this._profile) {
-      return [new PlaceholderItem('Sign in to view profile', 'sign-in')];
+      return [signInItem('your profile')];
     }
     return [new ProfileItem(this._profile)];
   }
@@ -191,6 +218,10 @@ export class MachinesListProvider implements vscode.TreeDataProvider<
   private _machines: HtbMachine[] = [];
   private _loaded = false;
 
+  get machines(): ReadonlyArray<HtbMachine> {
+    return this._machines;
+  }
+
   update(machines: HtbMachine[], loaded = true): void {
     this._machines = machines;
     this._loaded = loaded;
@@ -203,10 +234,10 @@ export class MachinesListProvider implements vscode.TreeDataProvider<
 
   getChildren(): Array<MachineListItem | PlaceholderItem> {
     if (!this._loaded) {
-      return [new PlaceholderItem('Loading…', 'loading~spin')];
+      return [signInItem('machines')];
     }
     if (this._machines.length === 0) {
-      return [new PlaceholderItem('Sign in to view machines', 'sign-in')];
+      return [new PlaceholderItem('No active machines found', 'circle-outline')];
     }
     return this._machines.map((m) => new MachineListItem(m));
   }
@@ -230,6 +261,17 @@ export class RetiredMachinesProvider implements vscode.TreeDataProvider<RetiredT
     this._onChange.fire();
   }
 
+  get machines(): ReadonlyArray<HtbMachine> {
+    return this._machines;
+  }
+
+  reset(): void {
+    this._machines = [];
+    this._page = 0;
+    this._loaded = false;
+    this._onChange.fire();
+  }
+
   get currentPage(): number {
     return this._page;
   }
@@ -240,7 +282,7 @@ export class RetiredMachinesProvider implements vscode.TreeDataProvider<RetiredT
 
   getChildren(): RetiredTreeItem[] {
     if (!this._loaded) {
-      return [new PlaceholderItem('Sign in to view retired machines', 'sign-in')];
+      return [signInItem('retired machines')];
     }
     if (this._machines.length === 0) {
       return [new PlaceholderItem('No retired machines found', 'circle-outline')];
@@ -261,6 +303,16 @@ export class StartingPointProvider implements vscode.TreeDataProvider<StartingPo
   private _tiers = new Map<1 | 2 | 3, HtbMachine[]>();
   private _loaded = false;
 
+  reset(): void {
+    this._tiers.clear();
+    this._loaded = false;
+    this._onChange.fire();
+  }
+
+  get machines(): HtbMachine[] {
+    return [...this._tiers.values()].flat();
+  }
+
   update(tier: 1 | 2 | 3, machines: HtbMachine[]): void {
     this._tiers.set(tier, machines);
     this._loaded = true;
@@ -274,7 +326,7 @@ export class StartingPointProvider implements vscode.TreeDataProvider<StartingPo
   getChildren(parent?: StartingPointTreeItem): StartingPointTreeItem[] {
     if (!parent) {
       if (!this._loaded) {
-        return [new PlaceholderItem('Sign in to view Starting Point', 'sign-in')];
+        return [signInItem('Starting Point')];
       }
       return ([1, 2, 3] as const).map((t) => new TierItem(t, this._tiers.get(t) ?? []));
     }
@@ -316,4 +368,41 @@ export class RecentBoxesProvider implements vscode.TreeDataProvider<
     }
     return this._boxes.map((name) => new RecentBoxItem(name));
   }
+}
+
+/**
+ * Commands can be invoked from a tree item (VS Code passes the TreeItem),
+ * programmatically with an HtbMachine, or from the Command Palette with nothing.
+ */
+export function machineFromArg(arg: unknown): HtbMachine | undefined {
+  if (arg instanceof MachineListItem) {
+    return arg.machine;
+  }
+  if (arg instanceof ActiveMachineItem) {
+    const m = arg.machine;
+    return {
+      id: m.id,
+      name: m.name,
+      os: 'Other',
+      difficulty: 'Unknown',
+      points: 0,
+      ip: m.ip,
+      active: true,
+      retired: m.type === 'retired',
+      authUserInUserOwns: arg.userOwned,
+      authUserInRootOwns: arg.rootOwned,
+      release: '',
+      avatar: '',
+      star: 0,
+    };
+  }
+  if (
+    typeof arg === 'object' &&
+    arg !== null &&
+    typeof (arg as HtbMachine).id === 'number' &&
+    typeof (arg as HtbMachine).name === 'string'
+  ) {
+    return arg as HtbMachine;
+  }
+  return undefined;
 }

@@ -14,26 +14,33 @@ jobs:
     name: Publish Extension
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
+      - name: Check the tag matches package.json
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match version $v"; exit 1; }
+
       - name: Package VSIX
-        run: npm run package && npx vsce package
+        run: npx vsce package --out htb-companion-${{ github.ref_name }}.vsix
 
       - name: Publish to VS Code Marketplace
-        run: npx vsce publish
+        run: npx vsce publish --packagePath htb-companion-${{ github.ref_name }}.vsix
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
       - name: Publish to Open VSX
-        run: npx ovsx publish *.vsix
+        run: |
+          if [ -z "$OVSX_PAT" ]; then echo "OVSX_PAT not set; skipping Open VSX"; exit 0; fi
+          npx --yes ovsx publish htb-companion-${{ github.ref_name }}.vsix
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
 

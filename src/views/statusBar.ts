@@ -29,10 +29,16 @@ export class StatusBarManager {
 
   showProfile(profile: HtbProfile): void {
     this.accountItem.text = `$(person) HTB: ${profile.name}`;
-    this.accountItem.tooltip = new vscode.MarkdownString(
-      `**${profile.name}** — ${profile.rank}  \nOwnership: ${profile.ownership}%  \nPoints: ${profile.points}`,
-    );
-    this.accountItem.command = undefined;
+    const lines = [`${profile.name}${profile.rank ? ` — ${profile.rank}` : ''}`];
+    if (profile.ownership !== undefined) {
+      lines.push(`Ownership: ${profile.ownership}%`);
+    }
+    if (profile.points !== undefined) {
+      lines.push(`Points: ${profile.points}`);
+    }
+    lines.push(`Subscription: ${profile.subscription}`);
+    this.accountItem.tooltip = lines.join('\n');
+    this.accountItem.command = 'workbench.view.extension.htbCompanion';
     this.accountItem.show();
     if (this.vpnItem.text === '') {
       this.setVpnDisconnected();
@@ -48,10 +54,12 @@ export class StatusBarManager {
     this.vpnItem.show();
   }
 
-  setVpnDisconnected(): void {
-    this.vpnItem.text = '$(circle-slash) VPN: off';
-    this.vpnItem.color = new vscode.ThemeColor('testing.iconFailed');
-    this.vpnItem.tooltip = 'VPN disconnected. Click to connect.';
+  setVpnDisconnected(error = false): void {
+    this.vpnItem.text = error ? '$(error) VPN: error' : '$(circle-slash) VPN: off';
+    this.vpnItem.color = error ? new vscode.ThemeColor('testing.iconFailed') : undefined;
+    this.vpnItem.tooltip = error
+      ? 'VPN failed to connect. Click to try again; see the HTB Companion output for details.'
+      : 'VPN disconnected. Click to connect.';
     this.vpnItem.command = 'htb.vpn.connect';
     this.vpnItem.show();
   }
@@ -59,13 +67,14 @@ export class StatusBarManager {
   setVpnConnecting(): void {
     this.vpnItem.text = '$(loading~spin) VPN: connecting…';
     this.vpnItem.color = undefined;
-    this.vpnItem.command = undefined;
+    this.vpnItem.tooltip = 'Connecting to the HTB VPN… Click to cancel.';
+    this.vpnItem.command = 'htb.vpn.disconnect';
     this.vpnItem.show();
   }
 
   showActiveMachine(machine: HtbActiveMachine): void {
-    this.boxItem.text = `$(target) ${machine.name} [${machine.ip}]`;
-    this.boxItem.tooltip = `Active: ${machine.name} (${machine.ip}). Click to open workspace.`;
+    this.boxItem.text = `$(target) ${machine.name} [${machine.ip || '…'}]`;
+    this.boxItem.tooltip = `Active: ${machine.name} (${machine.ip || 'IP pending'}). Click to open its workspace.`;
     this.boxItem.command = 'htb.openBoxWorkspace';
     this.boxItem.show();
   }
