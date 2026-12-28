@@ -49,7 +49,8 @@ suite('WorkspaceService', function () {
     const boxDir = join(overrideRoot, fakeMachine.name);
     // Call the private logic by using the public API with a known root
     // We monkey-patch getWorkspaceRoot for this test
-    const configModule = await import('../../utils/config.js');
+    // require() returns the CommonJS exports object, which can be patched; import() returns a frozen namespace
+    const configModule = require('../../utils/config.js') as typeof import('../../utils/config.js');
     const originalFn = configModule.getWorkspaceRoot;
     Object.defineProperty(configModule, 'getWorkspaceRoot', {
       value: () => overrideRoot,
@@ -87,7 +88,8 @@ suite('WorkspaceService', function () {
 
   test('scaffoldBoxWorkspace does not overwrite existing notes.md', async () => {
     const svc = new WorkspaceService('', noopLogger);
-    const configModule = await import('../../utils/config.js');
+    // require() returns the CommonJS exports object, which can be patched; import() returns a frozen namespace
+    const configModule = require('../../utils/config.js') as typeof import('../../utils/config.js');
     const originalFn = configModule.getWorkspaceRoot;
     Object.defineProperty(configModule, 'getWorkspaceRoot', {
       value: () => tmpRoot,
